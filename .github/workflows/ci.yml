@@ -96,6 +96,13 @@ jobs:
 
   security-scan:
     runs-on: ubuntu-latest
+    # The repo's default token is read-only. CodeQL must upload its results (SARIF)
+    # to the Security tab, which needs security-events: write. Scoped to this job
+    # only, so every other job keeps the read-only default (least privilege).
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     steps:
       - uses: actions/checkout@v4
         with:
