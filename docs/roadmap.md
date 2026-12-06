@@ -16,16 +16,29 @@ Suggested model per item: **S** = Sonnet (routine), **O** = Opus (design-heavy).
 - [x] `apps/api`: lexical retrieval client (OpenSearch) + debug endpoint `GET /search/lexical` (no stemming: `request` ≠ `requests`, see below)
 - [x] `apps/api`: query embedding strategy (chose transformers.js in Node, fp32, parity-tested against the Python vectors) + semantic retrieval client (pgvector) + debug endpoint `GET /search/semantic`
 - [x] `apps/api`: rank-fusion module (the core differentiator) + unit tests + `docs/ranking.md`. Pure `fuse()` in `src/ranking/`; HTTP wiring comes with `/search`
-- [ ] Ranking evaluation + tuning: small labelled query set (multi-repo index) → measure before changing anything. Open questions (see `docs/ranking.md` § Known limitations): semantic is effectively under-weighted (cosine ~0.1–0.45 vs max-normalised BM25); priors untested across repos; changelog dominance (path prior?); stemming for prose vs leaving it to semantic **O** for the method, **S** to run
-- [ ] `apps/api`: `/search` endpoint with per-result score breakdown + readiness check **S**
-- [ ] `apps/api`: Redis caching layer **S**
+
+## Next: make it a real search engine (API + data)
+
+- [ ] `apps/api`: `/search` endpoint **S**. Run both retrievers in parallel (`Promise.all`), `fuse()`, return results + per-result breakdown. Decide and test the failure policy: if one retriever is down, degrade to the other (and say so in the response) or return 502? Also: candidates per retriever (~50) vs `limit`.
+- [ ] `apps/api`: readiness check **S**. `/health` stays liveness-only; `/ready` checks OpenSearch + Postgres and **warms the embedding model**, so no user eats the ~1 s first-query model load.
+- [ ] `services/ingestion-worker`: build a **multi-repo corpus** (10–20 varied repos: Python, TS, Go; popular + obscure + stale + fresh) **S**. *Learned:* the dev index is one repo, so popularity/recency add a constant and can't be tested, and its changelog dominates every query. Ranking can't be judged until this exists. Also decide how to ingest 20 repos without hitting GitHub's rate limit (token, caching).
+- [ ] Ranking evaluation + tuning **O** for the method, **S** to run. Build a small labelled query set on the multi-repo corpus, measure (e.g. precision@k / MRR) **before** changing anything. Open questions (`docs/ranking.md` § Known limitations): semantic is effectively under-weighted (cosine ~0.1–0.45 vs max-normalised BM25); are popularity/recency priors helping or hurting; changelog dominance (path/doc-type prior?); stemming for prose vs leaving it to semantic.
+- [ ] `apps/api`: Redis caching layer **S**. Cache key must include query + filters + limit (and the weights version, so retuning invalidates it). Short TTL; fail open if Redis is down.
+
+## Make it usable
+
 - [ ] `apps/web`: search UI, results list, ranking-explanation badges **S**
 - [ ] `apps/web`: filters (language, repo, stars, recency) **S**
-- [ ] Integration tests (API against real OpenSearch + pgvector in CI) **S**
+- [ ] Integration tests (API against real OpenSearch + pgvector in CI) **S**. The specs exist and pass locally but CI doesn't run them. Needs the CI job to cache the ~90 MB model download, and the Postgres service needs the schema (use the committed schema fixture).
 - [ ] Playwright e2e tests **S**
-- [ ] GitHub Actions: e2e + build jobs (lint/typecheck/unit/integration/security-scan exist) **S**
+
+## Ship it
+
+- [ ] **Dockerfiles** for api, web and ingestion-worker **S** (missing from the old plan, and AKS can't run anything without images). Bake the embedding model into the api image so pods don't download 90 MB at startup; size the pod memory request for the in-process ONNX model.
+- [ ] GitHub Actions: e2e + image build jobs (lint/typecheck/unit/integration/security-scan exist) **S**
+- [ ] Decide OpenSearch hosting (in-cluster vs managed) and ingestion trigger (Kubernetes Job/CronJob vs manual CLI). The README mentions a Redis "ingestion job queue", but nothing uses one, so cut it from the README or build it. Decide this **before** Terraform, because it drives cost and module design **O**
 - [ ] Terraform: networking + AKS + OpenSearch modules **O**
 - [ ] Deploy to Azure (free credit window), capture demo recording + screenshots
 - [ ] `terraform destroy`, document reproduction steps in README
-- [ ] k6 load test, capture p50/p95 latency numbers for resume bullet **S**
+- [ ] k6 load test, capture p50/p95 latency numbers for resume bullet **S** (measure cold and warm separately, since the model load skews the first query)
 - [ ] Final README polish (architecture diagram, benchmark numbers, GIF demo) **S**

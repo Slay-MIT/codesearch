@@ -19,9 +19,12 @@ CodeSearch lets you search other people's open-source code. There are two halves
    • Postgres    → "which chunks mean something similar?" (stored; API side not built yet)
 ```
 
-**Today you can run the whole left side and query the keyword half of the right side.**
-Semantic search, the fusion of the two (the project's core idea) and the web UI are next on
-the roadmap (`docs/roadmap.md`).
+**Today you can run the whole left side and query both halves of the right side** (keyword at
+`/search/lexical`, meaning at `/search/semantic`). The fusion of the two (the project's core
+idea) is written and unit-tested (`apps/api/src/ranking/`) but not exposed over HTTP until the
+`/search` endpoint is built; the web UI comes after that (`docs/roadmap.md`).
+
+To see fusion work today, run its tests: `pnpm --filter api exec jest src/ranking`.
 
 Why two stores? Keyword search is exact (finds `RateLimiter` when you type that) but blind to
 meaning; semantic search finds "throttle requests" for a "rate limit" query but is fuzzy about

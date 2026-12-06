@@ -67,7 +67,9 @@ pnpm --filter web dev
 
 ## Status
 
-Scaffolding stage — see `docs/roadmap.md` for build sequence.
+In progress. Built: ingestion pipeline, lexical and semantic retrieval, rank-fusion
+module. Next: the combined `/search` endpoint, then UI and deployment. Checklist and
+build order: `docs/roadmap.md`; current details: `CLAUDE.md`.
 
 ## License
 
