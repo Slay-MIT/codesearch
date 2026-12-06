@@ -8,6 +8,7 @@ from src.github_fetcher import (
     GitHubNotFoundError,
     GitHubRateLimitError,
     GitHubRepoFetcher,
+    RepoMetadata,
 )
 
 REPO = RepoSpec(owner="psf", name="requests", languages=["py"])
@@ -48,6 +49,32 @@ def test_list_files_filters_by_extension_path_and_size():
     paths = {f.path for f in files}
 
     assert paths == {"requests/api.py", "README.md"}
+
+
+@responses.activate
+def test_repo_metadata_and_default_branch_share_one_api_call():
+    responses.add(
+        responses.GET,
+        "https://api.github.com/repos/psf/requests",
+        json={"default_branch": "main", "stargazers_count": 52000, "pushed_at": "2026-11-30T10:00:00Z"},
+        status=200,
+    )
+    fetcher = GitHubRepoFetcher()
+    meta = fetcher.get_repo_metadata("psf", "requests")
+    assert meta == RepoMetadata(stars=52000, pushed_at="2026-11-30T10:00:00Z")
+    assert fetcher._get_default_branch("psf", "requests") == "main"
+    assert len(responses.calls) == 1  # cached: no second request
+
+
+@responses.activate
+def test_repo_metadata_defaults_when_fields_missing_or_null():
+    responses.add(
+        responses.GET,
+        "https://api.github.com/repos/a/b",
+        json={"default_branch": "main", "pushed_at": None},
+        status=200,
+    )
+    assert GitHubRepoFetcher().get_repo_metadata("a", "b") == RepoMetadata(stars=0, pushed_at="")
 
 
 @responses.activate

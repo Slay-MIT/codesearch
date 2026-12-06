@@ -19,13 +19,14 @@ from typing import Protocol
 
 from src.chunker import chunk_file
 from src.config import IngestionConfig, RepoSpec
-from src.github_fetcher import GitHubNotFoundError, RepoFile
+from src.github_fetcher import GitHubNotFoundError, RepoFile, RepoMetadata
 from src.models import ChunkRecord, language_from_path
 
 logger = logging.getLogger(__name__)
 
 
 class Fetcher(Protocol):
+    def get_repo_metadata(self, owner: str, name: str) -> RepoMetadata: ...
     def list_files(self, repo: RepoSpec, config: IngestionConfig) -> list[RepoFile]: ...
     def fetch_file_content(self, owner: str, name: str, path: str) -> str: ...
 
@@ -93,6 +94,7 @@ class IngestionPipeline:
         stats: IngestionStats,
         max_files: int | None,
     ) -> None:
+        meta = self._fetcher.get_repo_metadata(repo.owner, repo.name)
         files = self._fetcher.list_files(repo, config)
         if max_files is not None:
             files = files[:max_files]
@@ -121,6 +123,8 @@ class IngestionPipeline:
                     end_line=c.end_line,
                     content=c.content,
                     language=lang,
+                    stars=meta.stars,
+                    pushed_at=meta.pushed_at,
                 )
                 for c in chunks
             )

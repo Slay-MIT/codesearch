@@ -9,10 +9,12 @@ items complete). Why decisions were made: `docs/session-handoff.md`.
 
 ## Current status (update this section as you go)
 
-`services/ingestion-worker` (Python) — 60 unit + 8 integration tests passing:
-- `config.py`, `chunker.py`, `github_fetcher.py`, `models.py` (`ChunkRecord`,
-  deterministic `chunk_id`), `embedder.py`, `opensearch_writer.py`
-  (code-aware analyzer), `vector_store.py` (pgvector upsert)
+`services/ingestion-worker` (Python) — 65 unit + 11 integration tests passing:
+- `config.py`, `chunker.py`, `github_fetcher.py` (also `get_repo_metadata`:
+  stars + `pushed_at`, cached with the default-branch call), `models.py`
+  (`ChunkRecord` incl. `stars`/`pushed_at`, deterministic `chunk_id`),
+  `embedder.py`, `opensearch_writer.py` (code-aware analyzer),
+  `vector_store.py` (pgvector upsert)
 - `pipeline.py` — fetch→chunk→embed→write both stores; collaborators injected
 - `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited
@@ -54,8 +56,14 @@ pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/healt
   re-ingestion is idempotent. Don't change `ChunkRecord.chunk_id` without
   updating both writers.
 - OpenSearch `content` uses a code analyzer (splits snake_case/camelCase,
-  keeps the original token). Mapping changes need a reindex — and the api's
-  query side must use the same `search_analyzer`.
+  keeps the original token); the api's query side must use the same
+  `search_analyzer`. Adding *new fields* migrates in place (`ensure_index`
+  calls `put_mapping`; pgvector `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`);
+  changing an analyzer or a field's type needs a reindex.
+- Ranking signals (`stars`, `pushed_at`) are repo-level, stamped on every chunk
+  and refreshed on re-ingest. Unknown values degrade to 0 / NULL, never errors.
+  Normalisation (log-scaling stars, recency decay) belongs in `apps/api` fusion,
+  not in the stores.
 - Embedding dim (384, all-MiniLM-L6-v2) is fixed in `embedder.EMBEDDING_DIM`
   and the pgvector column; changing the model means a schema migration. The
   api must embed queries with the same model.

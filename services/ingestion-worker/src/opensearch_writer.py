@@ -12,6 +12,25 @@ from src.models import ChunkRecord
 INDEX_NAME = "code_chunks"
 
 
+def field_properties() -> dict:
+    """Field mappings only. Split out because adding *new* fields to an existing
+    index is allowed via put_mapping, whereas changing analyzers is not."""
+    return {
+        "repo": {"type": "keyword"},
+        "path": {"type": "keyword"},
+        "language": {"type": "keyword"},
+        "stars": {"type": "integer"},
+        "pushed_at": {"type": "date"},
+        "start_line": {"type": "integer"},
+        "end_line": {"type": "integer"},
+        "content": {
+            "type": "text",
+            "analyzer": "code_index",
+            "search_analyzer": "code_search",
+        },
+    }
+
+
 def index_mapping() -> dict:
     """Index settings + mapping.
 
@@ -46,20 +65,7 @@ def index_mapping() -> dict:
                 },
             }
         },
-        "mappings": {
-            "properties": {
-                "repo": {"type": "keyword"},
-                "path": {"type": "keyword"},
-                "language": {"type": "keyword"},
-                "start_line": {"type": "integer"},
-                "end_line": {"type": "integer"},
-                "content": {
-                    "type": "text",
-                    "analyzer": "code_index",
-                    "search_analyzer": "code_search",
-                },
-            }
-        }
+        "mappings": {"properties": field_properties()},
     }
 
 
@@ -74,6 +80,8 @@ def build_bulk_actions(records: Iterable[ChunkRecord], index: str = INDEX_NAME) 
                 "repo": r.repo,
                 "path": r.path,
                 "language": r.language,
+                "stars": r.stars,
+                "pushed_at": r.pushed_at or None,  # a "" would be rejected by the date mapping
                 "start_line": r.start_line,
                 "end_line": r.end_line,
                 "content": r.content,
@@ -95,6 +103,12 @@ class OpenSearchWriter:
     def ensure_index(self) -> None:
         if not self._client.indices.exists(index=self._index):
             self._client.indices.create(index=self._index, body=index_mapping())
+        else:
+            # Index from an older version: add any new fields in place (no-op
+            # for fields that already exist with the same type).
+            self._client.indices.put_mapping(
+                index=self._index, body={"properties": field_properties()}
+            )
 
     def write(self, records: list[ChunkRecord]) -> int:
         """Bulk-index records; returns the number written."""

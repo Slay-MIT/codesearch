@@ -1,16 +1,23 @@
 import pytest
 
 from src.config import IngestionConfig, RepoSpec
-from src.github_fetcher import GitHubNotFoundError, GitHubRateLimitError, RepoFile
+from src.github_fetcher import GitHubNotFoundError, GitHubRateLimitError, RepoFile, RepoMetadata
 from src.pipeline import IngestionPipeline
 
 
 class FakeFetcher:
-    def __init__(self, files_by_repo, contents, list_errors=None, fetch_errors=None):
+    def __init__(self, files_by_repo, contents, list_errors=None, fetch_errors=None, metadata=None):
         self.files_by_repo = files_by_repo
         self.contents = contents
         self.list_errors = list_errors or {}
         self.fetch_errors = fetch_errors or {}
+        self.metadata = metadata or {}
+
+    def get_repo_metadata(self, owner, name):
+        full = f"{owner}/{name}"
+        if full in self.list_errors:  # a missing repo 404s here first, as in real GitHub
+            raise self.list_errors[full]
+        return self.metadata.get(full, RepoMetadata())
 
     def list_files(self, repo, config):
         if repo.full_name in self.list_errors:
@@ -83,6 +90,23 @@ def test_happy_path_writes_same_records_to_both_stores():
     assert {r.path for r in lex_records} == {"x.py", "README.md"}
     assert {r.language for r in lex_records} == {"py", "md"}
     assert all(r.repo == "a/b" for r in lex_records)
+
+
+def test_repo_metadata_is_stamped_on_every_record():
+    fetcher = FakeFetcher(
+        {"a/b": ["x.py", "y.py"], "c/d": ["z.py"]},
+        {"a/b/x.py": "x = 1", "a/b/y.py": "y = 2", "c/d/z.py": "z = 3"},
+        metadata={"a/b": RepoMetadata(stars=1234, pushed_at="2026-11-30T10:00:00Z")},
+    )
+    pipe, emb, lex, vec = build(fetcher)
+    pipe.run(make_config("a/b", "c/d"))
+
+    by_repo = {}
+    for batch in lex.batches:
+        for r in batch:
+            by_repo.setdefault(r.repo, set()).add((r.stars, r.pushed_at))
+    assert by_repo["a/b"] == {(1234, "2026-11-30T10:00:00Z")}
+    assert by_repo["c/d"] == {(0, "")}  # unknown metadata degrades to defaults, not an error
 
 
 def test_batches_are_split_at_batch_size():
