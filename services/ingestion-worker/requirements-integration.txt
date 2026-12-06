@@ -1,0 +1,5 @@
+# Deps for tests/integration (live OpenSearch + Postgres, faked embedder).
+# Lean test deps plus the two DB clients; still no torch/sentence-transformers.
+-r requirements-test.txt
+opensearch-py==2.8.0
+psycopg2-binary==2.9.10

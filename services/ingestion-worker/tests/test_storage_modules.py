@@ -73,9 +73,14 @@ def test_bulk_actions_use_chunk_id_as_doc_id():
 
 
 def test_index_mapping_has_text_content_and_keyword_filters():
-    props = index_mapping()["mappings"]["properties"]
+    m = index_mapping()
+    props = m["mappings"]["properties"]
     assert props["content"]["type"] == "text"
     assert props["repo"]["type"] == "keyword"
+    # content must use the identifier-splitting analyzers, and they must exist
+    analyzers = m["settings"]["analysis"]["analyzer"]
+    assert props["content"]["analyzer"] in analyzers
+    assert props["content"]["search_analyzer"] in analyzers
 
 
 def _fake_opensearchpy(monkeypatch, exists):
