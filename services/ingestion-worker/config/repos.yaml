@@ -1,0 +1,55 @@
+# Curated repos to index for the CodeSearch demo.
+# Kept deliberately small (~15 repos) so ingestion is fast and reproducible
+# by anyone cloning the project. Extend this list freely once the pipeline
+# is proven to work end-to-end.
+
+repos:
+  - owner: tiangolo
+    name: fastapi
+    languages: [py]
+  - owner: psf
+    name: requests
+    languages: [py]
+  - owner: pallets
+    name: flask
+    languages: [py]
+  - owner: expressjs
+    name: express
+    languages: [js]
+  - owner: nestjs
+    name: nest
+    languages: [ts]
+  - owner: vercel
+    name: next.js
+    languages: [ts, js]
+  - owner: redis
+    name: redis
+    languages: [c]
+  - owner: opensearch-project
+    name: OpenSearch
+    languages: [java]
+
+# File extensions to include when walking a repo tree.
+include_extensions:
+  - .py
+  - .js
+  - .ts
+  - .tsx
+  - .md
+  - .go
+  - .java
+  - .c
+  - .cpp
+
+# Paths to skip entirely (vendored deps, build output, etc.)
+exclude_path_fragments:
+  - node_modules/
+  - vendor/
+  - dist/
+  - build/
+  - .git/
+  - test/
+  - tests/
+  - __pycache__/
+
+max_file_size_bytes: 200000

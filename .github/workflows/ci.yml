@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    needs: lint-and-typecheck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  # Integration tests spin up real OpenSearch + Postgres/pgvector, not mocks —
+  # this is added once apps/api's retrieval clients exist.
+  integration-tests:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    services:
+      opensearch:
+        image: opensearchproject/opensearch:2.17.0
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+        ports: ["9200:9200"]
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: codesearch
+          POSTGRES_PASSWORD: codesearch_ci
+          POSTGRES_DB: codesearch
+        ports: ["5432:5432"]
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "Integration test steps added once apps/api retrieval clients exist"
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript, python
+      - name: CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+
+  # e2e (Playwright) and build/deploy jobs are added once apps/web and
+  # apps/api have real entrypoints to build against.
