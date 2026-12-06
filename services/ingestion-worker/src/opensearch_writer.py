@@ -13,7 +13,39 @@ INDEX_NAME = "code_chunks"
 
 
 def index_mapping() -> dict:
+    """Index settings + mapping.
+
+    `content` uses a code-aware analyzer: the standard analyzer keeps
+    `retry_with_backoff` / `RateLimiter` as single tokens, so a query for
+    "rate limiter" would never match. word_delimiter_graph splits on `_`,
+    punctuation and case changes, and preserve_original keeps the whole
+    identifier so exact-identifier queries still score highest.
+    flatten_graph is required when a graph filter is used at index time.
+    """
+    split = {
+        "type": "word_delimiter_graph",
+        "preserve_original": True,
+        "split_on_case_change": True,
+        "split_on_numerics": True,
+    }
     return {
+        "settings": {
+            "analysis": {
+                "filter": {"code_split": split},
+                "analyzer": {
+                    "code_index": {
+                        "type": "custom",
+                        "tokenizer": "whitespace",
+                        "filter": ["code_split", "lowercase", "flatten_graph"],
+                    },
+                    "code_search": {
+                        "type": "custom",
+                        "tokenizer": "whitespace",
+                        "filter": ["code_split", "lowercase"],
+                    },
+                },
+            }
+        },
         "mappings": {
             "properties": {
                 "repo": {"type": "keyword"},
@@ -21,7 +53,11 @@ def index_mapping() -> dict:
                 "language": {"type": "keyword"},
                 "start_line": {"type": "integer"},
                 "end_line": {"type": "integer"},
-                "content": {"type": "text"},
+                "content": {
+                    "type": "text",
+                    "analyzer": "code_index",
+                    "search_analyzer": "code_search",
+                },
             }
         }
     }

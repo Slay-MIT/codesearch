@@ -1,25 +1,30 @@
 # Build Roadmap
 
 Tracking progress so we can pick up cleanly across sessions.
+Suggested model per item: **S** = Sonnet (routine), **O** = Opus (design-heavy).
 
 - [x] Repo scaffolding (directory layout, README, docker-compose skeleton, CI skeleton)
-- [ ] `docker-compose.yml` fully wired (OpenSearch, Postgres+pgvector, Redis)
+- [x] `docker-compose.yml` fully wired (OpenSearch, Postgres+pgvector, Redis) — verified healthy, integration tests run against it
 - [x] `services/ingestion-worker`: GitHub repo fetcher + chunker
 - [x] `services/ingestion-worker`: embedding generation + dual-index writer
 - [x] `services/ingestion-worker`: `pipeline.py` (fetch -> chunk -> embed -> write) + `cli.py` entrypoint
-- [ ] `services/ingestion-worker`: run the CLI end-to-end against the Docker services (needs integration test)
-- [ ] `apps/api`: NestJS skeleton, health check, config module
-- [ ] `apps/api`: lexical retrieval client (OpenSearch)
-- [ ] `apps/api`: semantic retrieval client (pgvector)
-- [ ] `apps/api`: rank-fusion module (the core differentiator) + unit tests
-- [ ] `apps/api`: Redis caching layer
-- [ ] `apps/web`: search UI, results list, ranking-explanation badges
-- [ ] `apps/web`: filters (language, repo, stars, recency)
-- [ ] Integration tests (API against real OpenSearch + pgvector in CI)
-- [ ] Playwright e2e tests
-- [ ] GitHub Actions: lint/typecheck/unit/integration/e2e/security-scan/build
-- [ ] Terraform: networking + AKS + OpenSearch modules
+- [x] `services/ingestion-worker`: integration tests against live OpenSearch + pgvector (+ code-aware analyzer fix)
+- [x] `services/ingestion-worker`: real end-to-end CLI run with the actual embedding model (smoke: psf/requests, 5 files → 8 chunks in both stores, BM25 + vector queries verified)
+- [ ] `services/ingestion-worker`: decide whether to exclude `.github/` boilerplate (first smoke run indexed only `.github/*.md`) **S**
+- [ ] `services/ingestion-worker`: capture repo metadata (stars, last-commit time) and store it in both indices — needed for popularity/recency ranking signals **S**
+- [x] `apps/api`: NestJS skeleton, health check, config module
+- [ ] `apps/api`: lexical retrieval client (OpenSearch, same `code_search` analyzer) **S**
+- [ ] `apps/api`: query embedding strategy (Python embed endpoint vs transformers.js in Node) + semantic retrieval client (pgvector) **O** for the decision, **S** to build
+- [ ] `apps/api`: rank-fusion module (the core differentiator) + unit tests + `docs/ranking.md` **O**
+- [ ] `apps/api`: `/search` endpoint with per-result score breakdown + readiness check **S**
+- [ ] `apps/api`: Redis caching layer **S**
+- [ ] `apps/web`: search UI, results list, ranking-explanation badges **S**
+- [ ] `apps/web`: filters (language, repo, stars, recency) **S**
+- [ ] Integration tests (API against real OpenSearch + pgvector in CI) **S**
+- [ ] Playwright e2e tests **S**
+- [ ] GitHub Actions: e2e + build jobs (lint/typecheck/unit/integration/security-scan exist) **S**
+- [ ] Terraform: networking + AKS + OpenSearch modules **O**
 - [ ] Deploy to Azure (free credit window), capture demo recording + screenshots
 - [ ] `terraform destroy`, document reproduction steps in README
-- [ ] k6 load test, capture p50/p95 latency numbers for resume bullet
-- [ ] Final README polish (architecture diagram, benchmark numbers, GIF demo)
+- [ ] k6 load test, capture p50/p95 latency numbers for resume bullet **S**
+- [ ] Final README polish (architecture diagram, benchmark numbers, GIF demo) **S**
