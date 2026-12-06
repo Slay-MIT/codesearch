@@ -4,7 +4,9 @@ node_modules/
 __pycache__/
 *.pyc
 .venv/
+.venv-*/
 venv/
+.pytest_cache/
 
 # Build output
 dist/

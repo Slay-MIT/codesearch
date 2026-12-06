@@ -1,61 +1,65 @@
 # CodeSearch — project context
 
 Hybrid (lexical + semantic) search engine over open-source code/docs, with a
-custom rank-fusion layer. Full architecture, ranking formula, and stack table
-are in `README.md` — read that first. Build sequence and current checklist
-are in `docs/roadmap.md` — check it before starting work and update it as
-items complete. Full narrative of how this project's scope was decided
-(including rejected alternatives) is in `docs/session-handoff.md`.
+custom rank-fusion layer. Architecture, ranking formula, stack: `README.md`.
+Build order + checklist: `docs/roadmap.md` (check before starting, update as
+items complete). Why decisions were made: `docs/session-handoff.md`.
 
 **Repo:** https://github.com/Slay-MIT/codesearch
 
 ## Current status (update this section as you go)
 
-Built and passing (60 unit tests, see `services/ingestion-worker/tests/`):
-- `src/config.py` — loads `config/repos.yaml` + env-based service config
-- `src/chunker.py` — code (line-window) and markdown (paragraph-packed) chunking
-- `src/github_fetcher.py` — lists/fetches repo files via GitHub API, filtered
-  before download
-- `src/embedder.py` — sentence-transformers wrapper (lazy import; tests fake
-  the module so no torch/network needed to run them)
-- `src/opensearch_writer.py` — bulk-index action building + index mapping
-- `src/vector_store.py` — pgvector schema + upsert SQL building
-- `src/models.py` — shared `ChunkRecord`, deterministic `chunk_id`
-- `src/pipeline.py` — `IngestionPipeline`: fetch→chunk→embed→write to both
-  stores; all collaborators injected (tests use fakes). Rate limit aborts the
-  run; missing repo/file is skipped and counted.
-- `src/cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
-  exit codes: 0 ok, 1 some repos failed, 2 bad config/args, 3 rate-limited.
+`services/ingestion-worker` (Python) — 60 unit + 8 integration tests passing:
+- `config.py`, `chunker.py`, `github_fetcher.py`, `models.py` (`ChunkRecord`,
+  deterministic `chunk_id`), `embedder.py`, `opensearch_writer.py`
+  (code-aware analyzer), `vector_store.py` (pgvector upsert)
+- `pipeline.py` — fetch→chunk→embed→write both stores; collaborators injected
+- `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
+  exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited
 
-**Not yet built:** `apps/api` (NestJS — retrieval + rank fusion),
-`apps/web` (Next.js — search UI), Terraform modules, real integration tests
-against the Docker services (the CLI has never been run against live
-OpenSearch/Postgres — only unit-tested with fakes).
+`apps/api` (NestJS 11) — 12 tests passing: validated config (`APP_CONFIG`
+token, fails fast at boot), `GET /health` (liveness only).
+
+**Not yet built:** api lexical/semantic retrieval clients, rank fusion,
+Redis cache, readiness check; `apps/web`; Terraform; Playwright e2e.
 
 ## Local dev commands
 
 ```powershell
 docker compose -f infra/docker/docker-compose.yml up -d   # OpenSearch, Postgres+pgvector, Redis
-cd services/ingestion-worker
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements-dev.txt    # full deps, including torch — slow first install
-pip install -r requirements-test.txt   # lean deps — what CI actually uses
-python -m pytest tests/ -v
+
+# ingestion-worker (from services/ingestion-worker)
+python -m venv .venv; .venv\Scripts\Activate.ps1
+pip install -r requirements-integration.txt   # lean: no torch (what CI uses)
+python -m pytest tests/ -v                      # unit; integration tests skip
+$env:RUN_INTEGRATION="1"; python -m pytest tests/integration -v   # needs Docker up
+# Real ingestion needs torch: separate venv so the lean one stays lean
+python -m venv .venv-full; .venv-full\Scripts\pip install -r requirements-dev.txt
+.venv-full\Scripts\python -m src.cli --repo psf/requests --max-files 5
+
+# api (from repo root)
+pnpm install --frozen-lockfile
+pnpm lint; pnpm typecheck; pnpm test
+pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/health
 ```
 
 ## Rules specific to this project
 
-- The `opensearch-py`, `psycopg2`, and `sentence-transformers` imports in
-  `src/*.py` are deliberately lazy (inside `__init__`/functions, not at
-  module top) — keep this pattern for new modules in this service, so unit
-  tests never need torch/a live DB to run.
-- `requirements-test.txt` must stay a strict subset of `requirements-dev.txt`
-  and only include what current tests actually need — don't bloat it with
-  deps for code that doesn't exist yet.
+- `opensearch-py`, `psycopg2`, `sentence-transformers` imports in `src/*.py`
+  stay lazy (inside `__init__`/functions) so unit tests never need torch/a DB.
+- Requirements layering: `requirements-test.txt` (unit, lean) ⊂
+  `requirements-integration.txt` (+ DB clients) ⊂ `requirements-dev.txt`
+  (+ torch). Only add what current tests actually need.
 - Chunk IDs are deterministic (hash of repo+path+line-range, not content) so
   re-ingestion is idempotent. Don't change `ChunkRecord.chunk_id` without
-  updating both writers and the roadmap note about it.
-- CI (`.github/workflows/ci.yml`): `pnpm install` is intentionally not
-  `--frozen-lockfile` yet — switch it back once `apps/api`/`apps/web` exist
-  and a real `pnpm-lock.yaml` is committed.
+  updating both writers.
+- OpenSearch `content` uses a code analyzer (splits snake_case/camelCase,
+  keeps the original token). Mapping changes need a reindex — and the api's
+  query side must use the same `search_analyzer`.
+- Embedding dim (384, all-MiniLM-L6-v2) is fixed in `embedder.EMBEDDING_DIM`
+  and the pgvector column; changing the model means a schema migration. The
+  api must embed queries with the same model.
+- api pins: NestJS 11 (12 is ESM-only → breaks Jest on Node 20), TypeScript
+  5.9 (7.x unsupported by ts-jest/typescript-eslint). Revisit when upgrading Node.
+- Integration tests use unique index/repo names and clean up, so they're safe
+  against local dev databases.
