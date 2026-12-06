@@ -21,10 +21,8 @@ CodeSearch lets you search other people's open-source code. There are two halves
 
 **Today you can run the whole left side and query both halves of the right side** (keyword at
 `/search/lexical`, meaning at `/search/semantic`). The fusion of the two (the project's core
-idea) is written and unit-tested (`apps/api/src/ranking/`) but not exposed over HTTP until the
-`/search` endpoint is built; the web UI comes after that (`docs/roadmap.md`).
-
-To see fusion work today, run its tests: `pnpm --filter api exec jest src/ranking`.
+idea) is `GET /search`; the web UI comes after that (`docs/roadmap.md`). The fusion maths has its
+own tests: `pnpm --filter api exec jest src/ranking`.
 
 Why two stores? Keyword search is exact (finds `RateLimiter` when you type that) but blind to
 meaning; semantic search finds "throttle requests" for a "rate limit" query but is fuzzy about
@@ -72,6 +70,7 @@ Open these in your browser (Firefox pretty-prints JSON):
 | <http://localhost:3001/search/lexical?q=session%20adapter&limit=3> | 3 chunks from psf/requests, each with `bm25` score, `stars`, `pushedAt` |
 | <http://localhost:3001/search/lexical?q=setup&language=py> | only `.py` files (`language` filter) |
 | <http://localhost:3001/search/lexical?q=requests&repo=psf/requests> | filter by repo |
+| <http://localhost:3001/search?q=how%20do%20I%20retry%20failed%20requests&limit=3> | **The real endpoint.** Fused results; each has `score` and a `breakdown` (`signals`, `contributions`, `raw`, `matchedBy`). `degraded` lists any retriever that was down |
 | <http://localhost:3001/search/lexical> | 400 `q is required` (input validation) |
 | <http://localhost:3001/search/semantic?q=how%20do%20I%20retry%20failed%20requests&limit=3> | nearest chunks by meaning, each with `similarity` (cosine, ~0–1). First query ~1 s (model load; the very first run also downloads ~90 MB), then tens of ms |
 | <http://localhost:3001/search/semantic?q=timeout&language=py> | same filters as lexical |

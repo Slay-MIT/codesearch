@@ -143,7 +143,16 @@ Rejected ideas, and why:
 - Stacking: PR #3 merged into `feat/api-lexical-retrieval`, not `main`;
   PR #4 lands that branch on `main`. The fusion branch stacks on it.
 
+## 2026-12-06 — `/search`
+
+- Parallel retrieval with `allSettled`; one side down → `degraded` flag + the
+  other side's results, both down → 502, bug → 500. Candidate pool is
+  max(50, limit) per retriever so fusion can re-rank beyond `limit`.
+- Process lesson: two doc commits pushed to a branch *after* its PR merged never
+  reached `main` (rescued in PR #6). Before pushing to a PR branch, check the PR is
+  still open.
+
 ## Immediate next steps
 
-See `docs/roadmap.md`. Next: `/search` endpoint (retrievers in parallel →
-`fuse` → breakdown) + readiness check, then the ranking evaluation item.
+See `docs/roadmap.md`. Next: readiness check (`/ready`, warms the embedding model),
+then the multi-repo corpus, then ranking evaluation.
