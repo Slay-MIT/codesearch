@@ -112,10 +112,38 @@ Rejected ideas, and why:
   `/wrap-up` so every project follows the same loop. Sonnet for routine
   roadmap items, Opus for design-heavy ones (rank fusion).
 
+## 2026-12-06 — query embedding + semantic retrieval
+
+- **Decision: embed queries in Node with transformers.js**
+  (`Xenova/all-MiniLM-L6-v2`), not a Python `/embed` service. That means one
+  service to deploy, no torch image on AKS, and no extra hop per query. The risk
+  is drift between the ONNX and PyTorch vectors, so it was measured: fp32 gives
+  cosine 1.000000 against the Python vectors, while the q8 build gives ~0.986
+  (worst on identifiers like `RateLimiter`). Pinned to fp32, and
+  `test/embedding-parity.integration-spec.ts` fails below 0.999.
+- Jest quirk: onnxruntime-node fails `instanceof Float32Array` inside Jest's
+  per-file V8 realm. `test/onnx-environment.ts` shares the host's typed
+  arrays, and only the parity spec opts in. Production (plain Node) is unaffected.
+- Stored vectors are unit-length (the model ends in a Normalize layer), so
+  `1 - (embedding <=> q)` is the cosine similarity.
+- Smoke on psf/requests: semantic top hits are all `HISTORY.md` (changelog
+  prose matches every topic). That is input for fusion, and maybe for a
+  per-path prior.
+
+## 2026-12-06 — rank fusion
+
+- Weighted linear fusion, as the README promises, rather than RRF: it can
+  take in the popularity and recency priors and gives an interpretable
+  breakdown. BM25 is max-normalised, not min-max (10.0 / 9.9 must not become
+  1 / 0). Cosine is kept absolute.
+- Mutation-checked the BM25 tests: a min-max mutant failed 5 of them.
+- Smoke on real data: agreement between the retrievers works, but semantic is
+  under-weighted in practice (cosine ~0.1–0.45 vs a top BM25 hit that always
+  scores 1). Recorded in `docs/ranking.md` and left to the measured tuning item.
+- Stacking: PR #3 merged into `feat/api-lexical-retrieval`, not `main`;
+  PR #4 lands that branch on `main`. The fusion branch stacks on it.
+
 ## Immediate next steps
 
-See `docs/roadmap.md`. Next: `apps/api` lexical retrieval client
-(OpenSearch, same `code_search` analyzer), then semantic retrieval (pgvector;
-query embedding must use all-MiniLM-L6-v2 — decide: call a small Python
-embedding endpoint vs. run the model in Node via transformers.js), then rank
-fusion.
+See `docs/roadmap.md`. Next: `/search` endpoint (retrievers in parallel →
+`fuse` → breakdown) + readiness check, then the ranking evaluation item.

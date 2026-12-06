@@ -13,9 +13,10 @@ Suggested model per item: **S** = Sonnet (routine), **O** = Opus (design-heavy).
 - [x] `services/ingestion-worker`: exclude `.github/` boilerplate (re-ran smoke: README/HISTORY/setup.py/docs now indexed, 48 chunks)
 - [x] `services/ingestion-worker`: capture repo metadata (stars, `pushed_at`) and store it in both indices — popularity/recency ranking signals (no extra API call; existing index/table migrate in place)
 - [x] `apps/api`: NestJS skeleton, health check, config module
-- [ ] `apps/api`: lexical retrieval client (OpenSearch, same `code_search` analyzer) **S**
-- [ ] `apps/api`: query embedding strategy (Python embed endpoint vs transformers.js in Node) + semantic retrieval client (pgvector) **O** for the decision, **S** to build
-- [ ] `apps/api`: rank-fusion module (the core differentiator) + unit tests + `docs/ranking.md` **O**
+- [x] `apps/api`: lexical retrieval client (OpenSearch) + debug endpoint `GET /search/lexical` (no stemming: `request` ≠ `requests`, see below)
+- [x] `apps/api`: query embedding strategy (chose transformers.js in Node, fp32, parity-tested against the Python vectors) + semantic retrieval client (pgvector) + debug endpoint `GET /search/semantic`
+- [x] `apps/api`: rank-fusion module (the core differentiator) + unit tests + `docs/ranking.md`. Pure `fuse()` in `src/ranking/`; HTTP wiring comes with `/search`
+- [ ] Ranking evaluation + tuning: small labelled query set (multi-repo index) → measure before changing anything. Open questions (see `docs/ranking.md` § Known limitations): semantic is effectively under-weighted (cosine ~0.1–0.45 vs max-normalised BM25); priors untested across repos; changelog dominance (path prior?); stemming for prose vs leaving it to semantic **O** for the method, **S** to run
 - [ ] `apps/api`: `/search` endpoint with per-result score breakdown + readiness check **S**
 - [ ] `apps/api`: Redis caching layer **S**
 - [ ] `apps/web`: search UI, results list, ranking-explanation badges **S**

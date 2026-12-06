@@ -5,9 +5,14 @@ describe("loadConfig", () => {
     expect(loadConfig({})).toEqual({
       port: 3001,
       opensearchHost: "http://localhost:9200",
+      opensearchIndex: "code_chunks",
       postgresDsn: "postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch",
       redisUrl: "redis://localhost:6379",
     });
+  });
+
+  it("allows overriding the index name", () => {
+    expect(loadConfig({ OPENSEARCH_INDEX: "scratch" }).opensearchIndex).toBe("scratch");
   });
 
   it("reads overrides from env", () => {

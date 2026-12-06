@@ -8,6 +8,8 @@
 export interface AppConfig {
   port: number;
   opensearchHost: string;
+  /** Index the ingestion worker writes to (tests use throwaway indices). */
+  opensearchIndex: string;
   postgresDsn: string;
   redisUrl: string;
 }
@@ -17,6 +19,7 @@ export const APP_CONFIG = Symbol("APP_CONFIG");
 const DEFAULTS = {
   PORT: "3001",
   OPENSEARCH_HOST: "http://localhost:9200",
+  OPENSEARCH_INDEX: "code_chunks",
   POSTGRES_DSN: "postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch",
   REDIS_URL: "redis://localhost:6379",
 } as const;
@@ -48,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     port,
     opensearchHost: requireUrl("OPENSEARCH_HOST", get("OPENSEARCH_HOST"), ["http:", "https:"]),
+    opensearchIndex: get("OPENSEARCH_INDEX"),
     postgresDsn: requireUrl("POSTGRES_DSN", get("POSTGRES_DSN"), ["postgresql:", "postgres:"]),
     redisUrl: requireUrl("REDIS_URL", get("REDIS_URL"), ["redis:", "rediss:"]),
   };

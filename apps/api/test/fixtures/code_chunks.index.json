@@ -1,0 +1,63 @@
+{
+  "mappings": {
+    "properties": {
+      "content": {
+        "analyzer": "code_index",
+        "search_analyzer": "code_search",
+        "type": "text"
+      },
+      "end_line": {
+        "type": "integer"
+      },
+      "language": {
+        "type": "keyword"
+      },
+      "path": {
+        "type": "keyword"
+      },
+      "pushed_at": {
+        "type": "date"
+      },
+      "repo": {
+        "type": "keyword"
+      },
+      "stars": {
+        "type": "integer"
+      },
+      "start_line": {
+        "type": "integer"
+      }
+    }
+  },
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "code_index": {
+          "filter": [
+            "code_split",
+            "lowercase",
+            "flatten_graph"
+          ],
+          "tokenizer": "whitespace",
+          "type": "custom"
+        },
+        "code_search": {
+          "filter": [
+            "code_split",
+            "lowercase"
+          ],
+          "tokenizer": "whitespace",
+          "type": "custom"
+        }
+      },
+      "filter": {
+        "code_split": {
+          "preserve_original": true,
+          "split_on_case_change": true,
+          "split_on_numerics": true,
+          "type": "word_delimiter_graph"
+        }
+      }
+    }
+  }
+}
