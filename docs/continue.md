@@ -55,53 +55,70 @@ main checkout's uncommitted edit wasn't disturbed. Clean up with
 
 ## Remaining work: model, time, order
 
+Reordered 2026-12-06: the **web UI comes first** so every later change (corpus,
+tuning) can be tried by typing queries into a page instead of editing URLs, and
+steps that touch the same files were merged into "bundles" (no scope was dropped).
+
 **Model key:** `/model sonnet` for well-specified building, tests and docs;
 `/model opus` only where marked (design decisions, Terraform, hard debugging).
-This matches the Pro-plan token budget in the project rules.
-**Times are my estimates**, for focused work including review and CI waits.
-Treat them as ±50%; infra items (Terraform, deploy) are the least predictable.
+**Times are my estimates**, for focused work including review and CI waits,
+good to about ±50%; infra items are the least predictable.
 
 | # | Item | Model | Est. time | Notes |
 |---|---|---|---|---|
-| 1 | Readiness check (`/ready`; warms the embedding model) | Sonnet | 1–1.5 h | First query was ~1 s once and ~12 s another time; no user should pay it. |
-| 2 | Multi-repo corpus (10–20 repos) | Sonnet | 1.5–2 h + ingest wall-clock | Needs a `GITHUB_TOKEN` (no scopes) for rate limits. Embedding on CPU may take a while: measure on 2 repos first. |
-| 3a | Ranking evaluation: design the method (labelled queries, MRR / precision@k) | **Opus** | 1–1.5 h | Decide the metric, how queries are labelled, how weights get compared. |
-| 3b | Ranking evaluation: run it, tune weights, update `docs/ranking.md` | Sonnet | 2–3 h | Open questions: semantic under-weighting, priors, changelog dominance, stemming. |
-| 4 | Redis cache | Sonnet | 1.5–2 h | Key = query + filters + limit + weights version. Fail open if Redis is down. |
-| 5 | api integration tests in CI | Sonnet | 1–1.5 h | Cache the ~90 MB model download; Postgres service needs the schema fixture. |
-| 6 | Web UI (Next.js): search, results, ranking-explanation badges | Sonnet | 4–5 h | Consumes `GET /search`; badges read `breakdown`. |
-| 7 | Web filters (language, repo, stars, recency) | Sonnet | 1.5–2 h | |
-| 8 | Playwright e2e (one smoke test per UI) | Sonnet | 2 h | |
-| 9 | Dockerfiles (api, web, worker) | Sonnet | 2 h | Bake the embedding model into the api image; size pod memory for it. |
-| 10 | GitHub Actions: e2e + image-build jobs | Sonnet | 1.5–2 h | |
-| 11 | Hosting decisions: OpenSearch in-cluster vs managed; how ingestion is triggered | **Opus** | ~1 h | Decide BEFORE Terraform; it drives cost and module design. Also cut or build the Redis "job queue" the README mentions. |
-| 12 | Terraform: networking + AKS + OpenSearch modules | **Opus** | 6–8 h (2 sessions) | Validate with `terraform plan` locally before touching Azure. |
-| 13 | Deploy to Azure, record demo + screenshots | **Opus** (debugging) | 3–5 h | Start the free-credit clock only when #12 plans cleanly. Keep this compact. |
-| 14 | `terraform destroy` + reproduction steps in README | Sonnet | ~1 h | Do the same day as #13 so nothing keeps billing. |
-| 15 | k6 load test (p50/p95, cold vs warm) | Sonnet | ~1.5 h | Needs the deployment (or a local stack) running. |
-| 16 | Final README polish (diagram, numbers, GIF) | Sonnet | ~2 h | |
+| 1 | **Web UI bundle**: Next.js search page, results + ranking badges, language/repo filters, degraded banner, one Playwright smoke test, plus model warm-up on API boot | Sonnet | 6–8 h (2 sessions) | Merges old UI + filters + Playwright + the warm-up half of readiness. The API already supports the filters. |
+| 2 | Multi-repo corpus (10–20 repos) | Sonnet | 1.5–2 h + ingest wall-clock | Needs a `GITHUB_TOKEN` (no scopes). Measure embedding time on 2 repos first. |
+| 3 | **CI bundle**: api integration tests + UI e2e job in one `ci.yml` pass | Sonnet | 1.5–2 h | Cache the ~90 MB model; Postgres service needs the schema fixture. |
+| 4a | Ranking evaluation: design the method (labelled queries, MRR / precision@k) | **Opus** | 1–1.5 h | |
+| 4b | Ranking evaluation: run, tune weights, update `docs/ranking.md` | Sonnet | 2–3 h | Semantic under-weighting, priors, changelog dominance, stemming. |
+| | **Resume-ready milestone** (items 1–4b) | | **12–16.5 h** | A working, tuned, tested, searchable demo. |
+| 5 | Redis cache | Sonnet | 1.5–2 h | Key = query + filters + limit + weights version. Fail open. |
+| 6 | **Docker bundle**: Dockerfiles + `/ready` + image-build CI job | Sonnet | 2.5–3.5 h | Bake the model into the api image. |
+| 7 | Hosting decisions (OpenSearch in-cluster vs managed; ingestion trigger) | **Opus** | ~1 h | Before Terraform; also cut or build the README's Redis "job queue". |
+| 8 | Terraform: networking + AKS + OpenSearch | **Opus** | 6–8 h (2 sessions) | Validate with `terraform plan` before touching Azure. |
+| 9 | **Deploy bundle**: deploy, record demo, `terraform destroy` same day, reproduction docs | **Opus** (debugging), Sonnet (docs) | 4–6 h | Start the free-credit clock only once #8 plans cleanly. |
+| 10 | k6 load test (p50/p95, cold vs warm) | Sonnet | ~1.5 h | |
+| 11 | README polish (diagram, numbers, GIF) | Sonnet | ~2 h | |
 
-**Total: roughly 35–45 focused hours.** Opus items are about a quarter of
-that, which keeps token use down.
+**Total: roughly 30–40 focused hours (was 35–45).** The merges save about 5 h by
+avoiding repeated setup and context switches. They don't make the project cheap:
+the remaining time is real building and the cloud work.
 
 ## Suggested sessions (each about 3–4 h)
 
 | Session | Contents | Models |
 |---|---|---|
-| 2 (next) | #1 readiness, #2 multi-repo corpus, #5 CI integration tests | Sonnet |
-| 3 | #3a evaluation design, then #3b run + tune | Opus then Sonnet |
-| 4 | #4 Redis cache, start #6 web UI | Sonnet |
-| 5 | Finish #6, then #7 filters | Sonnet |
-| 6 | #8 Playwright, #9 Dockerfiles, #10 Actions jobs | Sonnet |
-| 7 | #11 hosting decisions, start #12 Terraform | Opus |
-| 8 | Finish #12 Terraform | Opus |
-| 9 | #13 deploy, #14 destroy + docs (same day) | Opus then Sonnet |
-| 10 | #15 k6, #16 README polish | Sonnet |
+| 2 (next) | #1 web UI, part 1: scaffold, search box, results list, ranking badges | Sonnet |
+| 3 | #1 part 2: filters, degraded banner, warm-up, Playwright; then #2 corpus | Sonnet |
+| 4 | #3 CI bundle, then #4a evaluation design | Sonnet then Opus |
+| 5 | #4b run + tune, then #5 Redis | Sonnet |
+| 6 | #6 Docker bundle | Sonnet |
+| 7 | #7 hosting decisions, start #8 Terraform | Opus |
+| 8 | Finish #8 Terraform | Opus |
+| 9 | #9 deploy bundle | Opus then Sonnet |
+| 10 | #10 k6, #11 README polish | Sonnet |
 
-**Resume-ready milestone:** after session 5 you have a working, tuned,
-searchable demo with tests, which is already a strong portfolio piece even
-before the cloud work.
+## Decisions for you (cost/quality trade-offs; none applied)
 
+I only merged steps where nothing is lost. These would save more, but each costs
+something, so they're your call:
+
+1. **Stop at the milestone (items 1–4b) plus README polish, and treat cloud as phase 2.**
+   About 14–19 h total and a strong, complete, tested project; no Azure deploy or
+   load-test numbers on the resume. Decide after the milestone.
+2. **Leaner Terraform** (one root module, in-cluster stores instead of separate
+   networking/OpenSearch modules): saves about 2–3 h, but weakens the "modular IaC
+   mirroring production" story that is the point of the cloud half.
+3. **Drop the Redis cache** (saves 1.5–2 h): the README architecture and the
+   p50/p95 story use it, so the README would need editing. Mild quality loss.
+4. **Stars/recency filters** are a stretch item (they need new API and query support),
+   not part of the UI bundle.
+
+**On the timeline:** the full scope (30–40 h) fits a week only at roughly 5–6 h
+a day, and 2–3 projects at this depth in one week is not realistic. Your own
+project rules say depth over breadth (fewer projects, each production-grade).
+My suggestion: finish CodeSearch to the milestone first; give the other projects
+a deliberately smaller scope rather than trimming this one's quality.
 ## How we work (standing rules, also in `CLAUDE.md` and memory)
 
 - `/next` builds one roadmap item end to end; `/wrap-up` ends a session.
