@@ -52,9 +52,9 @@ Final score for a candidate document is a weighted fusion of:
 final_score = w1*lexical + w2*semantic + w3*popularity + w4*recency
 ```
 
-Weights are configurable and documented in `apps/api/src/ranking/` with a note on how
-they were chosen and what tradeoffs they encode (see `docs/ranking.md`, added once the
-ranking module is implemented).
+Weights are configurable (`apps/api/src/ranking/`). How each signal is normalised, why
+the weights are what they are, the alternatives rejected (RRF, min-max) and the known
+limitations measured on real data: [`docs/ranking.md`](docs/ranking.md).
 
 ## Local development
 

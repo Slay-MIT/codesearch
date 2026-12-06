@@ -21,15 +21,18 @@ How to run/try everything by hand: `docs/try-it.md`.
 - `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited
 
-`apps/api` (NestJS 11) — 80 unit + 19 integration tests passing: validated
+`apps/api` (NestJS 11) — 131 unit + 19 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
 `retrieval/` (ports in `types.ts`; `OpenSearchLexicalRetriever`, native
 `fetch`, no SDK; `TransformersQueryEmbedder`, which runs the ONNX model in-process
 and loads it on the first query; `PgvectorSemanticRetriever`, `pg` Pool, cosine), `search/`
 (DEBUG endpoints `GET /search/lexical` (raw BM25) and `GET /search/semantic`
-(cosine `similarity`); shared param validation; any `RetrievalError` → 502).
+(cosine `similarity`); shared param validation; any `RetrievalError` → 502),
+`ranking/` (pure `fuse(lexical, semantic, {limit, now, weights})`: union by
+chunkId, 4 normalised signals, weighted sum, per-result breakdown;
+`docs/ranking.md` explains every choice; not yet exposed over HTTP).
 
-**Not yet built:** rank fusion, `/search`, Redis cache, readiness check (should
+**Not yet built:** `/search` (wires retrievers + `fuse`), Redis cache, readiness check (should
 also warm the embedding model); `apps/web`; Terraform; Playwright e2e. api
 integration specs are not yet run in CI (roadmap item).
 
@@ -97,3 +100,6 @@ pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/healt
 - The api never re-analyses queries: OpenSearch applies the field's
   `search_analyzer`. Don't add client-side tokenising or lowercasing.
 - Known limitation: no stemming (`request` ≠ `requests`); tracked in the roadmap.
+- Ranking (`src/ranking/`) stays pure: no I/O, and time is passed in as `now`.
+  Any change to a normaliser or weight must update `docs/ranking.md`, and must
+  be backed by a measurement, not by a few queries judged by eye.
