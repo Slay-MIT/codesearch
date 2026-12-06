@@ -1,0 +1,66 @@
+name: codesearch
+
+services:
+  opensearch:
+    image: opensearchproject/opensearch:2.17.0
+    container_name: codesearch-opensearch
+    environment:
+      - discovery.type=single-node
+      - DISABLE_SECURITY_PLUGIN=true
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: codesearch-postgres
+    environment:
+      POSTGRES_USER: codesearch
+      POSTGRES_PASSWORD: codesearch_dev_only
+      POSTGRES_DB: codesearch
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codesearch"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: codesearch-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Uncomment once apps/api has a Dockerfile (added in a later build step)
+  # api:
+  #   build:
+  #     context: ../../apps/api
+  #   env_file: ../../apps/api/.env
+  #   ports:
+  #     - "3001:3001"
+  #   depends_on:
+  #     opensearch:
+  #       condition: service_healthy
+  #     postgres:
+  #       condition: service_healthy
+  #     redis:
+  #       condition: service_healthy
+
+volumes:
+  opensearch-data:
+  postgres-data:

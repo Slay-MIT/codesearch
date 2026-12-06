@@ -1,0 +1,74 @@
+# CodeSearch
+
+A hybrid (lexical + semantic) search engine over open-source code and documentation,
+with a custom rank-fusion layer that combines keyword relevance, semantic similarity,
+repository popularity, and recency.
+
+## Why this exists
+
+Most "search engine" portfolio projects wrap a single vector DB call and call it a day.
+CodeSearch instead treats ranking as the actual engineering problem: two independent
+retrieval paths (BM25 lexical, embedding-based semantic) are fused and re-ranked by a
+transparent, tunable scoring function — and every query response includes a breakdown
+of *why* a result ranked where it did.
+
+## Architecture
+
+```
+┌─────────────┐     ┌──────────────┐     ┌────────────────────┐
+│  apps/web   │────▶│   apps/api   │────▶│  OpenSearch (BM25)  │
+│  (Next.js)  │     │  (NestJS)    │────▶│  Postgres+pgvector  │
+└─────────────┘     └──────┬───────┘     └────────────────────┘
+                            │                        ▲
+                            ▼                        │
+                        ┌───────┐           ┌─────────────────────┐
+                        │ Redis │           │ ingestion-worker     │
+                        │ cache │           │ (Python) — chunks,   │
+                        └───────┘           │ embeds, indexes repos│
+                                             └─────────────────────┘
+```
+
+| Component | Stack | Responsibility |
+|---|---|---|
+| `apps/web` | Next.js, TypeScript, Tailwind | Search UI, filters, ranking-explanation badges |
+| `apps/api` | Node.js, NestJS, TypeScript | Query parsing, parallel retrieval, rank fusion, caching |
+| `services/ingestion-worker` | Python | Pulls repos via GitHub API, chunks code/docs, generates embeddings |
+| Lexical index | OpenSearch | BM25 keyword search |
+| Vector index | Postgres + pgvector | Semantic similarity search |
+| Cache | Redis | Query result cache, ingestion job queue |
+| `infra/terraform` | Terraform → Azure (AKS) | Modular IaC, mirrors production cloud-platform patterns |
+| `.github/workflows` | GitHub Actions | lint → typecheck → unit → integration → e2e → security scan → build → deploy |
+
+## Ranking algorithm (the differentiator)
+
+Final score for a candidate document is a weighted fusion of:
+
+1. **Lexical score** — BM25 relevance from OpenSearch, normalized to [0, 1]
+2. **Semantic score** — cosine similarity between query embedding and document embedding
+3. **Popularity signal** — log-scaled repo star count
+4. **Recency decay** — exponential decay on last-commit timestamp
+
+```
+final_score = w1*lexical + w2*semantic + w3*popularity + w4*recency
+```
+
+Weights are configurable and documented in `apps/api/src/ranking/` with a note on how
+they were chosen and what tradeoffs they encode (see `docs/ranking.md`, added once the
+ranking module is implemented).
+
+## Local development
+
+```bash
+docker compose -f infra/docker/docker-compose.yml up -d
+pnpm install
+pnpm --filter api dev
+pnpm --filter web dev
+```
+
+## Status
+
+Scaffolding stage — see `docs/roadmap.md` for build sequence.
+
+## License
+
+MIT
