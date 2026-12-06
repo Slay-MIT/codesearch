@@ -107,3 +107,14 @@ pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/healt
 - Ranking (`src/ranking/`) stays pure: no I/O, and time is passed in as `now`.
   Any change to a normaliser or weight must update `docs/ranking.md`, and must
   be backed by a measurement, not by a few queries judged by eye.
+- CI: the repo's default `GITHUB_TOKEN` is read-only. The `security-scan` job
+  declares its own `permissions` (incl. `security-events: write`) so CodeQL can
+  upload results; keep permissions per-job, never repo-wide. CodeQL "default
+  setup" must stay off (it conflicts with the workflow-based scan).
+- Git/PRs: PRs are stacked (base = parent branch) and GitHub merges them into
+  their *base*, not `main`. Merge parents first and retarget the child to `main`.
+  Check a PR is still open before pushing more commits to its branch (two doc
+  commits once landed on a branch after it had merged and never reached `main`).
+  `gh` lives at `C:\Program Files\GitHub CLI\gh.exe` (call by full path if PATH is stale).
+- Windows/PowerShell 5.1: pass multi-line commit messages via `git commit -F <file>`;
+  double quotes inside a here-string are mangled when passed to native commands.

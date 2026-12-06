@@ -152,6 +152,18 @@ Rejected ideas, and why:
   reached `main` (rescued in PR #6). Before pushing to a PR branch, check the PR is
   still open.
 
+## 2026-12-06 — CI security-scan fix
+
+- The `security-scan` job failed on every run. Not the scanners: Gitleaks passed
+  and CodeQL analysed everything; the final SARIF upload got 403 `Resource not
+  accessible by integration` because the default token is read-only and the job
+  had no `permissions`. Fix (PR #8): job-scoped `contents: read`, `actions: read`,
+  `security-events: write`. Kept the scan (public repo, so code scanning is free;
+  default setup is not configured, so no conflict). CI on the PR went fully green.
+- `docs/try-it.md` has an uncommitted markdown-formatter rewrite in the user's
+  main checkout (padded tables, `&amp;` in link text); it is not our content.
+  Suggest `git checkout docs/try-it.md` or disabling markdown format-on-save.
+
 ## Immediate next steps
 
 See `docs/roadmap.md`. Next: readiness check (`/ready`, warms the embedding model),
