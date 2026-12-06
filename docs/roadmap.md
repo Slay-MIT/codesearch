@@ -4,8 +4,10 @@ Tracking progress so we can pick up cleanly across sessions.
 
 - [x] Repo scaffolding (directory layout, README, docker-compose skeleton, CI skeleton)
 - [ ] `docker-compose.yml` fully wired (OpenSearch, Postgres+pgvector, Redis)
-- [ ] `services/ingestion-worker`: GitHub repo fetcher + chunker
-- [ ] `services/ingestion-worker`: embedding generation + dual-index writer
+- [x] `services/ingestion-worker`: GitHub repo fetcher + chunker
+- [x] `services/ingestion-worker`: embedding generation + dual-index writer
+- [x] `services/ingestion-worker`: `pipeline.py` (fetch -> chunk -> embed -> write) + `cli.py` entrypoint
+- [ ] `services/ingestion-worker`: run the CLI end-to-end against the Docker services (needs integration test)
 - [ ] `apps/api`: NestJS skeleton, health check, config module
 - [ ] `apps/api`: lexical retrieval client (OpenSearch)
 - [ ] `apps/api`: semantic retrieval client (pgvector)

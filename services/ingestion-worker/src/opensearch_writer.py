@@ -1,0 +1,69 @@
+"""Writes chunk records to the OpenSearch (BM25) index.
+
+Bulk-action building and the index mapping are pure functions so they can be
+tested without a live cluster. `opensearchpy` is imported lazily.
+"""
+from __future__ import annotations
+
+from typing import Iterable
+
+from src.models import ChunkRecord
+
+INDEX_NAME = "code_chunks"
+
+
+def index_mapping() -> dict:
+    return {
+        "mappings": {
+            "properties": {
+                "repo": {"type": "keyword"},
+                "path": {"type": "keyword"},
+                "language": {"type": "keyword"},
+                "start_line": {"type": "integer"},
+                "end_line": {"type": "integer"},
+                "content": {"type": "text"},
+            }
+        }
+    }
+
+
+def build_bulk_actions(records: Iterable[ChunkRecord], index: str = INDEX_NAME) -> list[dict]:
+    """One idempotent 'index' action per record; _id is the deterministic chunk_id."""
+    return [
+        {
+            "_op_type": "index",
+            "_index": index,
+            "_id": r.chunk_id,
+            "_source": {
+                "repo": r.repo,
+                "path": r.path,
+                "language": r.language,
+                "start_line": r.start_line,
+                "end_line": r.end_line,
+                "content": r.content,
+            },
+        }
+        for r in records
+    ]
+
+
+class OpenSearchWriter:
+    def __init__(self, host: str, index: str = INDEX_NAME):
+        from opensearchpy import OpenSearch  # lazy
+        from opensearchpy import helpers  # lazy
+
+        self._client = OpenSearch(hosts=[host])
+        self._helpers = helpers
+        self._index = index
+
+    def ensure_index(self) -> None:
+        if not self._client.indices.exists(index=self._index):
+            self._client.indices.create(index=self._index, body=index_mapping())
+
+    def write(self, records: list[ChunkRecord]) -> int:
+        """Bulk-index records; returns the number written."""
+        if not records:
+            return 0
+        actions = build_bulk_actions(records, self._index)
+        success, _ = self._helpers.bulk(self._client, actions, raise_on_error=True)
+        return success
