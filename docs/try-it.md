@@ -70,6 +70,8 @@ Open these in your browser (Firefox pretty-prints JSON):
 | <http://localhost:3001/search/lexical?q=setup&language=py> | only `.py` files (`language` filter) |
 | <http://localhost:3001/search/lexical?q=requests&repo=psf/requests> | filter by repo |
 | <http://localhost:3001/search/lexical> | 400 `q is required` (input validation) |
+| <http://localhost:3001/search/semantic?q=how%20do%20I%20retry%20failed%20requests&limit=3> | nearest chunks by meaning, each with `similarity` (cosine, ~0–1). First query ~1 s (model load; the very first run also downloads ~90 MB), then tens of ms |
+| <http://localhost:3001/search/semantic?q=timeout&language=py> | same filters as lexical |
 
 Things worth trying, and what they teach:
 - Search `RateLimiter`, then `rate limiter`: same hits — the code-aware analyzer splits
@@ -78,6 +80,9 @@ Things worth trying, and what they teach:
   limitation, and exactly the gap the semantic half will cover.
 - Look at `bm25`: higher = better match *within this one query*; it is not a 0–1 score, which
   is why fusion has to normalise it.
+- Search the same question on `/search/lexical` and `/search/semantic`. Semantic finds
+  paraphrases with no shared words, but on psf/requests it loves `HISTORY.md` (changelog prose
+  talks about everything). Neither side alone is good, which is the case for fusion.
 
 ## Look at the data directly
 
@@ -91,7 +96,8 @@ Things worth trying, and what they teach:
 # API: unit + endpoint tests (no databases needed)
 pnpm lint; pnpm typecheck; pnpm test
 
-# API + Python "integration" tests = the real OpenSearch/Postgres from Docker
+# API + Python "integration" tests = the real OpenSearch/Postgres from Docker,
+# plus the real embedding model (checks it matches the Python vectors)
 $env:RUN_INTEGRATION="1"
 pnpm test
 cd services\ingestion-worker; .venv\Scripts\python -m pytest tests -q   # lean venv, no torch
