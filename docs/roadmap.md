@@ -2,6 +2,7 @@
 
 Tracking progress so we can pick up cleanly across sessions.
 Suggested model per item: **S** = Sonnet (routine), **O** = Opus (design-heavy).
+Time estimates per item, the session-by-session plan and start-of-session checks: `docs/continue.md`.
 
 - [x] Repo scaffolding (directory layout, README, docker-compose skeleton, CI skeleton)
 - [x] `docker-compose.yml` fully wired (OpenSearch, Postgres+pgvector, Redis) — verified healthy, integration tests run against it
