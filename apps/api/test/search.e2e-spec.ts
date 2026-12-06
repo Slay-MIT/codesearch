@@ -42,6 +42,61 @@ describe("search debug endpoints", () => {
     semantic.mockReset();
   });
 
+  describe("GET /search (fused)", () => {
+    it("returns fused results with a per-result score breakdown", async () => {
+      lexical.mockResolvedValue([LEX_HIT]);
+      semantic.mockResolvedValue([SEM_HIT]); // same chunkId "c1": merged into ONE result
+      const res = await request(app.getHttpServer()).get("/search").query({ q: "session" }).expect(200);
+
+      expect(res.body).toMatchObject({ query: "session", count: 1, degraded: [] });
+      const [r] = res.body.results;
+      expect(r).toMatchObject({ chunkId: "c1", repo: "psf/requests" });
+      expect(r.score).toBeGreaterThan(0);
+      expect(r.breakdown.matchedBy).toEqual(["lexical", "semantic"]);
+      expect(r.breakdown.raw).toEqual({ bm25: 3.2, similarity: 0.71 });
+      expect(Object.keys(r.breakdown.contributions)).toEqual(["lexical", "semantic", "popularity", "recency"]);
+    });
+
+    it("parses params once and widens the candidate pool beyond limit", async () => {
+      lexical.mockResolvedValue([]);
+      semantic.mockResolvedValue([]);
+      await request(app.getHttpServer())
+        .get("/search")
+        .query({ q: "x", language: "py", repo: "psf/requests", limit: "3" })
+        .expect(200);
+      expect(lexical).toHaveBeenCalledWith("x", { language: "py", repo: "psf/requests" }, 50);
+      expect(semantic).toHaveBeenCalledWith("x", { language: "py", repo: "psf/requests" }, 50);
+    });
+
+    it("200 with degraded:['semantic'] when only pgvector is down", async () => {
+      lexical.mockResolvedValue([LEX_HIT]);
+      semantic.mockRejectedValue(new SemanticSearchError("pgvector down"));
+      const res = await request(app.getHttpServer()).get("/search").query({ q: "x" }).expect(200);
+      expect(res.body.degraded).toEqual(["semantic"]);
+      expect(res.body.count).toBe(1);
+    });
+
+    it("502 only when BOTH retrievers are down", async () => {
+      lexical.mockRejectedValue(new LexicalSearchError("os down"));
+      semantic.mockRejectedValue(new EmbeddingError("model failed"));
+      const res = await request(app.getHttpServer()).get("/search").query({ q: "x" }).expect(502);
+      expect(res.body.message).toMatch(/all retrievers failed/);
+    });
+
+    it("400 on bad input without touching either retriever", async () => {
+      await request(app.getHttpServer()).get("/search").expect(400);
+      await request(app.getHttpServer()).get("/search").query({ q: "x", limit: "0" }).expect(400);
+      expect(lexical).not.toHaveBeenCalled();
+      expect(semantic).not.toHaveBeenCalled();
+    });
+
+    it("500 for a bug in a retriever (not disguised as degradation)", async () => {
+      lexical.mockResolvedValue([]);
+      semantic.mockRejectedValue(new TypeError("boom"));
+      await request(app.getHttpServer()).get("/search").query({ q: "x" }).expect(500);
+    });
+  });
+
   describe("GET /search/lexical", () => {
     it("returns results and passes parsed params to the retriever", async () => {
       lexical.mockResolvedValue([LEX_HIT]);

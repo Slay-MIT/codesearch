@@ -23,7 +23,7 @@ How to run/try everything by hand: `docs/try-it.md`.
 - `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited
 
-`apps/api` (NestJS 11) — 131 unit + 19 integration tests passing: validated
+`apps/api` (NestJS 11) — 151 unit + 19 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
 `retrieval/` (ports in `types.ts`; `OpenSearchLexicalRetriever`, native
 `fetch`, no SDK; `TransformersQueryEmbedder`, which runs the ONNX model in-process
@@ -32,9 +32,11 @@ and loads it on the first query; `PgvectorSemanticRetriever`, `pg` Pool, cosine)
 (cosine `similarity`); shared param validation; any `RetrievalError` → 502),
 `ranking/` (pure `fuse(lexical, semantic, {limit, now, weights})`: union by
 chunkId, 4 normalised signals, weighted sum, per-result breakdown;
-`docs/ranking.md` explains every choice; not yet exposed over HTTP).
+`docs/ranking.md` explains every choice), and `GET /search` (`SearchService`:
+retrievers in parallel via `allSettled`, `fuse`, `degraded` flag if one side is
+down, 502 only if both are).
 
-**Not yet built:** `/search` (wires retrievers + `fuse`), Redis cache, readiness check (should
+**Not yet built:** Redis cache, readiness check (should
 also warm the embedding model); `apps/web`; Terraform; Playwright e2e. api
 integration specs are not yet run in CI (roadmap item).
 

@@ -150,13 +150,33 @@ tests could not.
   at positions, so it can't take stars/recency as inputs and gives breakdowns
   nobody can interpret. Full reasoning: `docs/ranking.md`.
 
+## Item: `GET /search`, the fused endpoint *(built)*: NestJS service + `Promise.allSettled`
+- **Why a separate `SearchService`:** the orchestration (run both retrievers,
+  merge, handle failures) is logic, so it lives in an injectable class tested
+  directly with fake retrievers. The controller only validates input and maps
+  errors to HTTP codes.
+- **`Promise.allSettled`, not `Promise.all`:** `all` rejects as soon as one
+  promise fails and throws away the other result; `allSettled` waits for both and
+  reports each outcome, which is what makes graceful degradation possible.
+  Both calls are I/O-bound, so running them concurrently makes latency the
+  slower of the two, not the sum.
+- **Failure policy (a design decision):** one retriever down → return the other's
+  results plus `degraded: ["semantic"]` (users still get answers, and the UI can
+  say so); both down → 502; a non-retrieval error (a bug) → 500, never disguised
+  as an outage. Alternative: fail the whole request if either side fails (simpler,
+  but a Postgres blip would take keyword search down with it).
+- **Candidate pool = max(50, limit) per retriever:** fusion can only re-rank what
+  it receives. If each side returned only `limit` hits, a chunk ranked 12th by
+  both could never win at `limit=10`.
+- **No new dependencies.**
+
 ---
 
 ## Items still to build *(planned; choices are current plans)*
 
 | Item | Planned stack | Why / notes |
 |---|---|---|
-| `/search` endpoint + readiness | NestJS (existing), `Promise.all` for parallel retrieval | Both retrievers are I/O-bound, so running them concurrently makes latency = the slower one, not the sum. Open decision: degrade to one retriever on failure vs return 502. |
+| Readiness check (`/ready`) | NestJS (existing) | Checks OpenSearch + Postgres and warms the embedding model so no user pays the model load. Measured: first query was ~1 s once and ~12 s another time, so this matters. Liveness (`/health`) stays dependency-free. |
 | Multi-repo corpus | Existing Python CLI + a `GITHUB_TOKEN` | Ranking can't be judged on one repo. Unauthenticated GitHub allows 60 requests/hour (per `docs/try-it.md`); a token raises that limit substantially. |
 | Ranking evaluation | A small script + labelled query set; metrics such as MRR / precision@k | Measure before tuning: otherwise it's guessing. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
