@@ -9,7 +9,9 @@ items complete). Why decisions were made: `docs/session-handoff.md`.
 
 ## Current status (update this section as you go)
 
-`services/ingestion-worker` (Python) — 65 unit + 11 integration tests passing:
+How to run/try everything by hand: `docs/try-it.md`.
+
+`services/ingestion-worker` (Python) — 66 unit + 11 integration tests passing:
 - `config.py`, `chunker.py`, `github_fetcher.py` (also `get_repo_metadata`:
   stars + `pushed_at`, cached with the default-branch call), `models.py`
   (`ChunkRecord` incl. `stars`/`pushed_at`, deterministic `chunk_id`),
@@ -19,11 +21,14 @@ items complete). Why decisions were made: `docs/session-handoff.md`.
 - `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited
 
-`apps/api` (NestJS 11) — 12 tests passing: validated config (`APP_CONFIG`
-token, fails fast at boot), `GET /health` (liveness only).
+`apps/api` (NestJS 11) — 50 unit + 7 integration tests passing: validated
+config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
+`retrieval/` (`LexicalRetriever` port + `OpenSearchLexicalRetriever`, native
+`fetch`, no SDK), `search/` (`GET /search/lexical` DEBUG endpoint: raw BM25,
+validated params, 400/502 mapping).
 
-**Not yet built:** api lexical/semantic retrieval clients, rank fusion,
-Redis cache, readiness check; `apps/web`; Terraform; Playwright e2e.
+**Not yet built:** api semantic retrieval + query embedding, rank fusion,
+`/search`, Redis cache, readiness check; `apps/web`; Terraform; Playwright e2e.
 
 ## Local dev commands
 
@@ -70,4 +75,12 @@ pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/healt
 - api pins: NestJS 11 (12 is ESM-only → breaks Jest on Node 20), TypeScript
   5.9 (7.x unsupported by ts-jest/typescript-eslint). Revisit when upgrading Node.
 - Integration tests use unique index/repo names and clean up, so they're safe
-  against local dev databases.
+  against local dev databases. api integration specs are `test/*.integration-spec.ts`,
+  gated by `RUN_INTEGRATION=1` like the Python ones.
+- The api's integration tests build a scratch index from
+  `apps/api/test/fixtures/code_chunks.index.json`, a copy of the Python
+  `index_mapping()`. `tests/test_mapping_fixture.py` fails if they drift —
+  regenerate the fixture (command in that test's docstring) after any mapping change.
+- The api never re-analyses queries: OpenSearch applies the field's
+  `search_analyzer`. Don't add client-side tokenising or lowercasing.
+- Known limitation: no stemming (`request` ≠ `requests`); tracked in the roadmap.

@@ -1,0 +1,109 @@
+# Try it yourself — how CodeSearch works and how to poke at it
+
+## What is going on (the 60-second version)
+
+CodeSearch lets you search other people's open-source code. There are two halves:
+
+```
+ INGESTION (Python, run by hand)               QUERY (NestJS API, always running)
+ ───────────────────────────────               ──────────────────────────────────
+ GitHub repo                                   you ──GET /search/lexical?q=...──▶ API
+   │ list + download files                                                         │
+   ▼                                                                               ▼
+ chunk files (60-line windows / paragraphs)                          OpenSearch  (keyword / BM25 search)
+   │                                                                 ── later: Postgres+pgvector (meaning search)
+   ├─▶ embed each chunk -> 384 numbers (the "meaning")               ── later: fuse both + stars + recency
+   ▼
+ write each chunk to BOTH stores (same id, so re-running is safe)
+   • OpenSearch  → "which chunks contain these words?"   (built, queryable now)
+   • Postgres    → "which chunks mean something similar?" (stored; API side not built yet)
+```
+
+**Today you can run the whole left side and query the keyword half of the right side.**
+Semantic search, the fusion of the two (the project's core idea) and the web UI are next on
+the roadmap (`docs/roadmap.md`).
+
+Why two stores? Keyword search is exact (finds `RateLimiter` when you type that) but blind to
+meaning; semantic search finds "throttle requests" for a "rate limit" query but is fuzzy about
+exact names. Fusing both, plus repo stars and recency, is the differentiator.
+
+## One-time setup
+
+```powershell
+# 1. Start the databases (OpenSearch, Postgres+pgvector, Redis). Needs Docker Desktop running.
+cd D:\Coding\Projects\codesearch
+docker compose -f infra/docker/docker-compose.yml up -d
+docker ps          # all three should say (healthy); OpenSearch takes ~30s
+
+# 2. Install API dependencies
+pnpm install
+```
+
+## Put some code into the index (ingestion)
+
+Needs the full Python environment (includes the embedding model; first run downloads ~90 MB).
+
+```powershell
+cd services\ingestion-worker
+python -m venv .venv-full
+.venv-full\Scripts\pip install -r requirements-dev.txt     # slow once (torch)
+.venv-full\Scripts\python -m src.cli --repo psf/requests --max-files 5
+```
+You should end with `done: 1 repos, 5 files, 48 chunks`. `--max-files` keeps it small; drop it to
+index a whole repo. Unauthenticated GitHub allows 60 requests/hour — set `$env:GITHUB_TOKEN`
+(a token with **no scopes**; never commit it) for more.
+
+## Run the API and open it
+
+```powershell
+cd D:\Coding\Projects\codesearch
+pnpm --filter api build
+node apps/api/dist/main.js          # leave running; Ctrl+C to stop
+```
+
+Open these in your browser (Firefox pretty-prints JSON):
+
+| URL | What you should see |
+|---|---|
+| <http://localhost:3001/health> | `{"status":"ok",...}` — the server is up |
+| <http://localhost:3001/search/lexical?q=session%20adapter&limit=3> | 3 chunks from psf/requests, each with `bm25` score, `stars`, `pushedAt` |
+| <http://localhost:3001/search/lexical?q=setup&language=py> | only `.py` files (`language` filter) |
+| <http://localhost:3001/search/lexical?q=requests&repo=psf/requests> | filter by repo |
+| <http://localhost:3001/search/lexical> | 400 `q is required` (input validation) |
+
+Things worth trying, and what they teach:
+- Search `RateLimiter`, then `rate limiter`: same hits — the code-aware analyzer splits
+  camelCase/snake_case. (The default analyzer would find nothing for the second.)
+- Search `request` vs `requests`: different counts. There is no stemming; that's a known
+  limitation, and exactly the gap the semantic half will cover.
+- Look at `bm25`: higher = better match *within this one query*; it is not a 0–1 score, which
+  is why fusion has to normalise it.
+
+## Look at the data directly
+
+- OpenSearch: <http://localhost:9200/code_chunks/_count> and
+  <http://localhost:9200/code_chunks/_search?q=content:session&size=1&pretty>
+- Postgres: `docker exec -it codesearch-postgres psql -U codesearch -c "select repo, path, stars, pushed_at from code_chunks limit 5;"`
+
+## Run the tests
+
+```powershell
+# API: unit + endpoint tests (no databases needed)
+pnpm lint; pnpm typecheck; pnpm test
+
+# API + Python "integration" tests = the real OpenSearch/Postgres from Docker
+$env:RUN_INTEGRATION="1"
+pnpm test
+cd services\ingestion-worker; .venv\Scripts\python -m pytest tests -q   # lean venv, no torch
+```
+Unit tests use fakes (fast, run anywhere, e.g. in CI); integration tests use the real
+services and clean up after themselves, so they're safe to run against your dev data.
+
+## Troubleshooting
+
+- `pnpm` / `python` / `docker` "not recognized": the folder is missing from your *User* PATH
+  (see `D:\Coding\.claude\CLAUDE.md`), or VS Code needs a full quit + relaunch to pick up PATH changes.
+- API won't start with `EADDRINUSE`: something is already on port 3001 — stop the old server
+  (`Get-NetTCPConnection -LocalPort 3001` shows the pid; `Stop-Process -Id <pid>`).
+- API returns 502 "OpenSearch unreachable": the containers aren't up (`docker ps`).
+- Empty results: nothing ingested yet, or the word isn't in the indexed chunks.
