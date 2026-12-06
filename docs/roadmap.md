@@ -10,7 +10,7 @@ Suggested model per item: **S** = Sonnet (routine), **O** = Opus (design-heavy).
 - [x] `services/ingestion-worker`: `pipeline.py` (fetch -> chunk -> embed -> write) + `cli.py` entrypoint
 - [x] `services/ingestion-worker`: integration tests against live OpenSearch + pgvector (+ code-aware analyzer fix)
 - [x] `services/ingestion-worker`: real end-to-end CLI run with the actual embedding model (smoke: psf/requests, 5 files → 8 chunks in both stores, BM25 + vector queries verified)
-- [ ] `services/ingestion-worker`: decide whether to exclude `.github/` boilerplate (first smoke run indexed only `.github/*.md`) **S**
+- [x] `services/ingestion-worker`: exclude `.github/` boilerplate (re-ran smoke: README/HISTORY/setup.py/docs now indexed, 48 chunks)
 - [ ] `services/ingestion-worker`: capture repo metadata (stars, last-commit time) and store it in both indices — needed for popularity/recency ranking signals **S**
 - [x] `apps/api`: NestJS skeleton, health check, config module
 - [ ] `apps/api`: lexical retrieval client (OpenSearch, same `code_search` analyzer) **S**
