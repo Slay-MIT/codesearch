@@ -42,6 +42,19 @@ class RepoFile:
     size: int
 
 
+@dataclass(frozen=True)
+class RepoMetadata:
+    """Repo-level signals used for ranking (popularity + recency).
+
+    `pushed_at` is GitHub's last-push time (ISO 8601, UTC) — a good, cheap
+    proxy for "last commit": it comes in the same response we already need
+    for the default branch, so it costs no extra API call.
+    """
+
+    stars: int = 0
+    pushed_at: str = ""
+
+
 class _TransientError(Exception):
     """Internal marker for errors tenacity should retry (5xx, connection drops)."""
 
@@ -62,6 +75,7 @@ class GitHubRepoFetcher:
         if token:
             headers["Authorization"] = f"Bearer {token}"
         self._session.headers.update(headers)
+        self._repo_info_cache: dict[tuple[str, str], dict] = {}
 
     @_retryable()
     def _get(self, url: str, **kwargs) -> requests.Response:
@@ -77,9 +91,23 @@ class GitHubRepoFetcher:
         resp.raise_for_status()
         return resp
 
+    def _get_repo_info(self, owner: str, name: str) -> dict:
+        """GET /repos/{owner}/{name}, cached so branch + metadata share one call."""
+        key = (owner, name)
+        if key not in self._repo_info_cache:
+            resp = self._get(f"{GITHUB_API_BASE}/repos/{owner}/{name}")
+            self._repo_info_cache[key] = resp.json()
+        return self._repo_info_cache[key]
+
     def _get_default_branch(self, owner: str, name: str) -> str:
-        resp = self._get(f"{GITHUB_API_BASE}/repos/{owner}/{name}")
-        return resp.json()["default_branch"]
+        return self._get_repo_info(owner, name)["default_branch"]
+
+    def get_repo_metadata(self, owner: str, name: str) -> RepoMetadata:
+        info = self._get_repo_info(owner, name)
+        return RepoMetadata(
+            stars=int(info.get("stargazers_count", 0)),
+            pushed_at=info.get("pushed_at") or "",
+        )
 
     def list_files(self, repo: RepoSpec, config: IngestionConfig) -> list[RepoFile]:
         """List files in `repo` that pass the include/exclude/size filters

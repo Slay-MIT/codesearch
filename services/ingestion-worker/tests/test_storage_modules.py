@@ -81,6 +81,9 @@ def test_index_mapping_has_text_content_and_keyword_filters():
     analyzers = m["settings"]["analysis"]["analyzer"]
     assert props["content"]["analyzer"] in analyzers
     assert props["content"]["search_analyzer"] in analyzers
+    # ranking signals
+    assert props["stars"]["type"] == "integer"
+    assert props["pushed_at"]["type"] == "date"
 
 
 def _fake_opensearchpy(monkeypatch, exists):
@@ -92,6 +95,9 @@ def _fake_opensearchpy(monkeypatch, exists):
 
         def create(self, index, body):
             calls["created"] = (index, body)
+
+        def put_mapping(self, index, body):
+            calls["put_mapping"] = (index, body)
 
     class FakeClient:
         def __init__(self, hosts):
@@ -120,10 +126,12 @@ def test_writer_creates_missing_index_and_bulk_writes(monkeypatch):
     assert w.write([]) == 0
 
 
-def test_writer_does_not_recreate_existing_index(monkeypatch):
+def test_writer_adds_new_fields_to_existing_index_without_recreating(monkeypatch):
     calls = _fake_opensearchpy(monkeypatch, exists=True)
     OpenSearchWriter("http://h").ensure_index()
     assert "created" not in calls
+    _, body = calls["put_mapping"]
+    assert {"stars", "pushed_at"} <= set(body["properties"])
 
 
 # ---- vector_store ----------------------------------------------------------
@@ -137,7 +145,24 @@ def test_build_upsert_rows():
     (row,) = build_upsert_rows([rec()], [emb])
     assert row[0] == rec().chunk_id
     assert row[1:7] == ("o/r", "a.py", "py", 1, 10, "x")
-    assert row[7].startswith("[0.1,") and row[7].endswith("]")
+    assert row[7] == 0 and row[8] is None  # no metadata -> 0 stars, NULL pushed_at
+    assert row[9].startswith("[0.1,") and row[9].endswith("]")
+
+
+def test_build_upsert_rows_carries_ranking_signals():
+    r = ChunkRecord("o/r", "a.py", 1, 10, "x", "py", stars=42, pushed_at="2026-01-02T03:04:05Z")
+    (row,) = build_upsert_rows([r], [[0.0] * EMBEDDING_DIM])
+    assert row[7] == 42 and row[8] == "2026-01-02T03:04:05Z"
+    assert row[9:] == (vector_literal([0.0] * EMBEDDING_DIM),)
+
+
+def test_bulk_actions_carry_ranking_signals_and_null_empty_dates():
+    with_meta = ChunkRecord("o/r", "a.py", 1, 2, "x", "py", stars=7, pushed_at="2026-01-02T03:04:05Z")
+    (a,) = build_bulk_actions([with_meta])
+    assert a["_source"]["stars"] == 7
+    assert a["_source"]["pushed_at"] == "2026-01-02T03:04:05Z"
+    (b,) = build_bulk_actions([rec()])  # "" must become None: OpenSearch rejects "" for a date
+    assert b["_source"]["pushed_at"] is None
 
 
 def test_build_upsert_rows_rejects_length_mismatch_and_wrong_dim():

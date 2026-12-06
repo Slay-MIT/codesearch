@@ -16,7 +16,7 @@ import pytest
 
 from src.config import IngestionConfig, RepoSpec, ServiceConfig
 from src.embedder import EMBEDDING_DIM
-from src.github_fetcher import RepoFile
+from src.github_fetcher import RepoFile, RepoMetadata
 from src.models import ChunkRecord
 from src.pipeline import IngestionPipeline
 
@@ -145,10 +145,88 @@ def test_code_analyzer_splits_identifiers(os_writer, repo_name, query, expected_
     assert hits[0]["_source"]["path"] == expected_path
 
 
+def test_pgvector_stores_and_refreshes_ranking_signals(pg_store, repo_name):
+    r = ChunkRecord(repo_name, "a.py", 1, 5, "x = 1", "py", stars=100, pushed_at="2026-11-30T10:00:00Z")
+    emb = [fake_vector("x = 1")]
+    pg_store.upsert([r], emb)
+    with pg_store._conn, pg_store._conn.cursor() as cur:
+        cur.execute("SELECT stars, pushed_at FROM code_chunks WHERE chunk_id=%s", (r.chunk_id,))
+        stars, pushed = cur.fetchone()
+    assert stars == 100 and pushed.year == 2026 and pushed.month == 11
+
+    # Re-ingesting later refreshes the signals in place (same chunk_id).
+    newer = ChunkRecord(repo_name, "a.py", 1, 5, "x = 1", "py", stars=250, pushed_at="2026-12-05T00:00:00Z")
+    pg_store.upsert([newer], emb)
+    with pg_store._conn, pg_store._conn.cursor() as cur:
+        cur.execute("SELECT stars, pushed_at FROM code_chunks WHERE repo=%s", (repo_name,))
+        rows = cur.fetchall()
+    assert len(rows) == 1 and rows[0][0] == 250 and rows[0][1].day == 5
+
+
+def test_pgvector_schema_migrates_a_legacy_table_in_place(svc):
+    """A table created before stars/pushed_at existed must gain them without data loss."""
+    import psycopg2
+
+    from src.vector_store import SCHEMA_SQL
+
+    schema = f"it_legacy_{uuid.uuid4().hex[:8]}"
+    conn = psycopg2.connect(svc.postgres_dsn)
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(f"CREATE SCHEMA {schema}")
+            cur.execute(f"SET search_path TO {schema}, public")  # `vector` type lives in public
+            cur.execute(
+                f"CREATE TABLE code_chunks (chunk_id TEXT PRIMARY KEY, repo TEXT NOT NULL, "
+                f"path TEXT NOT NULL, language TEXT NOT NULL, start_line INTEGER NOT NULL, "
+                f"end_line INTEGER NOT NULL, content TEXT NOT NULL, embedding vector({EMBEDDING_DIM}) NOT NULL)"
+            )
+            cur.execute(
+                "INSERT INTO code_chunks VALUES ('legacy','o/r','a.py','py',1,2,'old',%s::vector)",
+                ("[" + ",".join(["0"] * EMBEDDING_DIM) + "]",),
+            )
+            cur.execute(SCHEMA_SQL)
+            cur.execute(SCHEMA_SQL)  # idempotent
+            cur.execute("SELECT stars, pushed_at, content FROM code_chunks")
+            assert cur.fetchall() == [(0, None, "old")]  # old row kept, new cols defaulted
+    finally:
+        with conn, conn.cursor() as cur:
+            cur.execute(f"DROP SCHEMA {schema} CASCADE")
+        conn.close()
+
+
+def test_opensearch_adds_ranking_fields_to_a_legacy_index_and_they_are_queryable(svc, repo_name):
+    from src.opensearch_writer import OpenSearchWriter, index_mapping
+
+    index = f"code_chunks_it_legacy_{uuid.uuid4().hex[:8]}"
+    w = OpenSearchWriter(svc.opensearch_host, index=index)
+    try:
+        legacy = index_mapping()  # same analyzers, but without the new fields
+        for field in ("stars", "pushed_at"):
+            del legacy["mappings"]["properties"][field]
+        w._client.indices.create(index=index, body=legacy)
+
+        w.ensure_index()  # must put_mapping, not fail, not recreate
+        w.write([
+            ChunkRecord(repo_name, "a.py", 1, 2, "popular recent code", "py", stars=900, pushed_at="2026-12-01T00:00:00Z"),
+            ChunkRecord(repo_name, "b.py", 1, 2, "popular recent code", "py", stars=5, pushed_at="2020-01-01T00:00:00Z"),
+            ChunkRecord(repo_name, "c.py", 1, 2, "popular recent code", "py"),  # unknown metadata
+        ])
+        w._client.indices.refresh(index=index)
+        q = {"query": {"bool": {"filter": [{"range": {"stars": {"gte": 100}}}, {"range": {"pushed_at": {"gte": "2026-01-01"}}}]}}}
+        hits = w._client.search(index=index, body=q)["hits"]["hits"]
+        assert [h["_source"]["path"] for h in hits] == ["a.py"]
+        assert w._client.count(index=index)["count"] == 3  # the no-metadata chunk still indexes
+    finally:
+        w._client.indices.delete(index=index, ignore_unavailable=True)
+
+
 def test_full_pipeline_writes_to_both_live_stores(os_writer, pg_store, repo_name):
     owner, name = repo_name.split("/")
 
     class FakeFetcher:
+        def get_repo_metadata(self, owner, name):
+            return RepoMetadata(stars=321, pushed_at="2026-12-01T12:00:00Z")
+
         def list_files(self, repo, config):
             return [RepoFile("a.py", 10), RepoFile("docs/guide.md", 10)]
 
@@ -167,3 +245,10 @@ def test_full_pipeline_writes_to_both_live_stores(os_writer, pg_store, repo_name
     assert stats.chunks_written > 0
     assert len(pg_rows(pg_store, repo_name)) == stats.chunks_written
     assert os_writer._client.count(index=os_writer._index)["count"] == stats.chunks_written
+    # the repo's signals reached both stores on every chunk
+    with pg_store._conn, pg_store._conn.cursor() as cur:
+        cur.execute("SELECT DISTINCT stars FROM code_chunks WHERE repo=%s", (repo_name,))
+        assert cur.fetchall() == [(321,)]
+    assert os_writer._client.count(
+        index=os_writer._index, body={"query": {"term": {"stars": 321}}}
+    )["count"] == stats.chunks_written

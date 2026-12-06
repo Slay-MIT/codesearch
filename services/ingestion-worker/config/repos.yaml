@@ -48,6 +48,7 @@ exclude_path_fragments:
   - dist/
   - build/
   - .git/
+  - .github/   # issue templates / policies: boilerplate, not what people search for
   - test/
   - tests/
   - __pycache__/

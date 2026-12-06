@@ -13,6 +13,10 @@ class ChunkRecord:
     end_line: int
     content: str
     language: str = ""
+    # Repo-level ranking signals (same for every chunk of a repo). Not part of
+    # chunk_id: re-ingesting later refreshes them in place.
+    stars: int = 0
+    pushed_at: str = ""  # ISO 8601 UTC, "" if unknown
 
     @property
     def chunk_id(self) -> str:
