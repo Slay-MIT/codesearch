@@ -1,0 +1,11 @@
+# Minimal deps for the tests that exist today (chunker, config, github_fetcher).
+# Deliberately excludes sentence-transformers/torch/opensearch-py/psycopg2 to
+# keep CI fast — those get pulled in via requirements-dev.txt once the
+# embedder and index-writer modules (and their tests) exist.
+pytest==8.3.4
+pytest-mock==3.14.0
+responses==0.25.3
+pyyaml==6.0.2
+python-dotenv==1.0.1
+requests==2.32.3
+tenacity==9.0.0
