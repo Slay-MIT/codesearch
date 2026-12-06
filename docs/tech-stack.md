@@ -1,0 +1,175 @@
+# Tech stack: what each part uses and why
+
+One section per roadmap item. Each says **what** it's built with, **why** that
+choice, and **what else was possible** (so the trade-off is on record).
+Versions come from the manifests (`package.json`, `requirements*.txt`,
+`docker-compose.yml`) as of 2026-12-06. Items marked *(planned)* aren't built;
+their choices are the current plan and may change.
+
+> **Maintenance rule:** every time a roadmap item is finished, add or update its
+> section here (and the roadmap checkbox). The `/next` flow covers this.
+
+## The big picture: why two languages?
+
+| Part | Language | Why |
+|---|---|---|
+| `services/ingestion-worker` | **Python** (3.11 in CI) | The ML ecosystem (sentence-transformers, PyTorch) is Python-first. Ingestion is an offline batch job, so Python's speed doesn't matter. |
+| `apps/api`, `apps/web` | **TypeScript on Node 20** | One language across the API and the UI, with shared types possible. Strong typing catches bugs at compile time, and the API handles many concurrent requests that mostly wait on I/O, which suits Node. |
+
+The two halves never call each other. They meet only through **the data**: both
+write to the same two stores, under the same `chunk_id`. That keeps the offline
+job and the online API independently deployable.
+
+## Repo-wide tooling
+
+| Tool | Used for | Why |
+|---|---|---|
+| **pnpm workspaces** (pnpm 9) | Monorepo for `apps/*` | Faster than npm, and stricter: by default a package can only import dependencies it declares itself, which keeps the dependency graph honest. Alternatives: npm/yarn workspaces, Nx/Turborepo (overkill for 2 packages). |
+| **TypeScript 5.9** (strict) | All api/web code | Pinned below 7: ts-jest and typescript-eslint don't support 7 yet. Revisit on upgrade. |
+| **Jest 30 + ts-jest** | api tests | Mature, built-in mocking (fakes via `jest.fn`). Alternative: Vitest (faster, but NestJS tooling and its docs assume Jest). |
+| **supertest** | HTTP-level api tests | Calls the Nest app in-process without opening a port. |
+| **ESLint 10 + typescript-eslint** | Lint | Standard; runs in CI. |
+| **pytest** (+ pytest-mock, `responses`) | Python tests | `responses` fakes the GitHub HTTP API so tests never touch the network. |
+| **Docker Compose** | Local OpenSearch/Postgres/Redis | One command gives every dev and CI run the same real services. |
+| **GitHub Actions** | CI | Lint, typecheck, unit, integration (real service containers), Gitleaks + CodeQL security scan. Chosen because the repo is on GitHub and it matches your day-job tooling. |
+
+**Testing strategy (applies to every item):** logic is tested with fakes (fast,
+no services); anything touching a real database has an integration test against
+Docker, gated by `RUN_INTEGRATION=1`. Why: fakes can't tell you your query
+actually works. Our first integration run caught a real analyzer bug that unit
+tests could not.
+
+---
+
+## Item: Ingestion worker, fetch and chunk *(built)*
+**Stack:** Python, `requests` for the GitHub REST API, `tenacity` for retries,
+`pyyaml` + `python-dotenv` for config.
+- **`requests` + REST, not a GitHub SDK:** we need ~3 endpoints (tree, file
+  contents, repo metadata). An SDK adds a big dependency for little. Cost: we
+  handle rate limits ourselves (exit code 3 on rate-limit).
+- **`tenacity`:** declarative retry/backoff for flaky network calls, instead of
+  hand-written loops.
+- **Chunking** (`chunker.py`): code uses 60-line windows with 10 lines of overlap
+  (a function straddling a boundary still has context on both sides); markdown
+  splits on blank-line sections because line windows would cut sentences.
+  Alternative: AST-based chunking (one chunk per function), which is better
+  semantically but needs a parser per language. A reasonable later upgrade.
+
+## Item: Embeddings and dual-index writer *(built)*
+**Stack:** `sentence-transformers` 3.3.1 (PyTorch) with `all-MiniLM-L6-v2`;
+`opensearch-py` 2.8; `psycopg2-binary` 2.9 + `pgvector` extension.
+- **Embedding model all-MiniLM-L6-v2:** free, runs locally (no API key, no
+  per-call cost, works offline), small (~90 MB), 384 dimensions. Alternatives:
+  OpenAI/Cohere embedding APIs (higher quality, but paid, network-bound, and
+  your data leaves the machine); code-specific models such as CodeBERT-style
+  ones (better for code, bigger). MiniLM is a general text model, so code
+  quality is "good enough to demonstrate the architecture". Changing models
+  means re-embedding everything and migrating the vector column.
+- **Deterministic `chunk_id`** (hash of repo + path + line range): re-running
+  ingestion overwrites instead of duplicating, and it's the join key between the
+  two stores that fusion relies on.
+- **Lazy imports** of torch and DB clients: unit tests never need them.
+- **Two requirement tiers** (test, integration, dev): CI installs the lean set,
+  so it never downloads PyTorch.
+
+## Item: Lexical search store *(built)*: OpenSearch 2.17
+- **Why OpenSearch:** it's the standard engine for BM25 keyword search, with
+  custom analyzers. We need a **code-aware analyzer** that splits `RateLimiter`
+  and `retry_with_backoff` into parts while keeping the original token. The
+  default analyzer treats them as single words, so "rate limiter" matched nothing
+  (found by an integration test).
+- **OpenSearch vs Elasticsearch:** near-identical for our needs; OpenSearch is
+  Apache-licensed (Elasticsearch's licence has been more restrictive).
+- **Alternatives:** Postgres full-text search (simpler, one fewer system, weaker
+  relevance tuning and analyzers); Meilisearch/Typesense (easier, less control).
+- **Trade-off we accepted:** OpenSearch is the heaviest piece to host (JVM,
+  memory). See "Hosting" below.
+
+## Item: Semantic search store *(built)*: Postgres + pgvector
+- **Why pgvector:** vectors stored next to ordinary columns in Postgres. We can
+  filter by `language`/`repo` in plain SQL, and Postgres is a tool you already
+  operate. The distance operator `<=>` gives cosine distance; `1 - distance` =
+  cosine similarity.
+- **Alternatives:** a dedicated vector DB (Pinecone, Qdrant, Weaviate): built for
+  massive scale, but one more service and often a paid SaaS. OpenSearch also has
+  k-NN vector search, so one engine *could* do both. We kept them separate on
+  purpose: two independent retrieval paths fused by our own ranking is the
+  project's point. The cost is operating two stores.
+- **No ANN index yet** (exact scan): perfectly fine at our data size, and exact
+  results are easier to test. At large scale we'd add an HNSW index, which
+  filters *after* the index scan and can return fewer rows under filters. Noted
+  in the code.
+
+## Item: API skeleton, health check, config *(built)*: NestJS 11
+- **Why NestJS:** built-in **dependency injection** and modules. The retrievers
+  are injected behind interfaces (`LexicalRetriever`, `SemanticRetriever`,
+  `QueryEmbedder`), so tests swap in fakes with no network. That's the main
+  reason, and it's a pattern you know from enterprise backends.
+  Alternatives: Express (minimal, you build structure yourself), Fastify (faster,
+  less structure). Nest runs on Express underneath.
+- **Pinned to Nest 11:** Nest 12 is ESM-only, which breaks Jest on Node 20.
+- **Config as a pure function of the environment** (`loadConfig`): validated at
+  boot, so a bad deploy fails immediately with a clear message, not at the first
+  query.
+- **`/health` is liveness only.** A separate readiness check comes with `/search`.
+
+## Item: Lexical retrieval client *(built)*
+**Stack:** Node's built-in `fetch`, no OpenSearch SDK.
+- **Why raw `fetch`:** we use exactly one endpoint (`_search`). The official
+  client is large, and its query builder hides what's being sent. Here the query
+  is a plain object we unit-test directly. Cost: we map errors ourselves
+  (timeout, non-2xx become `LexicalSearchError`, which the controller turns into
+  a 502).
+- **Filters go in `bool.filter`:** exact, cacheable, and they don't change the
+  BM25 score.
+- **We never re-analyse the query client-side:** OpenSearch applies the field's
+  `search_analyzer`. Doing it twice would break the camelCase splitting.
+
+## Item: Query embedding + semantic retrieval *(built)*
+**Stack:** `@huggingface/transformers` 4.3.2 (ONNX Runtime) in Node; `pg` 8.
+- **The decision:** embed the query *inside the Node API*, not via a Python
+  service. The query must be embedded by the **same model** as the chunks.
+  Running the ONNX export in Node means one service to deploy, no PyTorch image
+  on Kubernetes, and no extra network hop per query.
+- **The risk, and how it was measured:** ONNX vectors could drift from PyTorch
+  ones. fp32 matched exactly (cosine 1.000000); the smaller quantized q8 build
+  drifted to ~0.986. So we pin fp32, and a test fails if parity drops below
+  0.999.
+- **Alternative:** a small FastAPI `/embed` service reusing the Python code.
+  Exact parity for free, but a second service, a multi-GB image and an extra hop.
+- **`pg.Pool`:** connection pooling; queries use bind parameters only (never
+  string-concatenated), because filter values come from users.
+- **Model loads lazily on the first query** (~1 s) and is shared by concurrent
+  requests. The readiness item will warm it at startup.
+
+## Item: Rank fusion *(built)*: plain TypeScript, no library
+- **Why hand-written:** it *is* the differentiator, and a library would hide the
+  design decisions. It's a pure function (no I/O, time passed in), so it's the
+  easiest code in the repo to test exhaustively.
+- **Weighted linear fusion, not Reciprocal Rank Fusion (RRF):** RRF only looks
+  at positions, so it can't take stars/recency as inputs and gives breakdowns
+  nobody can interpret. Full reasoning: `docs/ranking.md`.
+
+---
+
+## Items still to build *(planned; choices are current plans)*
+
+| Item | Planned stack | Why / notes |
+|---|---|---|
+| `/search` endpoint + readiness | NestJS (existing), `Promise.all` for parallel retrieval | Both retrievers are I/O-bound, so running them concurrently makes latency = the slower one, not the sum. Open decision: degrade to one retriever on failure vs return 502. |
+| Multi-repo corpus | Existing Python CLI + a `GITHUB_TOKEN` | Ranking can't be judged on one repo. Unauthenticated GitHub allows 60 requests/hour (per `docs/try-it.md`); a token raises that limit substantially. |
+| Ranking evaluation | A small script + labelled query set; metrics such as MRR / precision@k | Measure before tuning: otherwise it's guessing. |
+| Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
+| Web UI | **Next.js + TypeScript + Tailwind** (from the README) | Next.js gives routing/SSR and is the common employer-recognized choice; Tailwind keeps styling fast. Alternative: plain React + Vite (simpler, no SSR). |
+| CI for integration + e2e | GitHub Actions service containers; **Playwright** for e2e | Playwright drives a real browser and is the current standard (vs Cypress/Selenium). One e2e smoke test per UI, as per the project rules. |
+| Dockerfiles | Multi-stage Docker builds | Kubernetes only runs images. Bake the embedding model into the api image to avoid a 90 MB download at pod start. |
+| Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code; mirrors the production cloud-platform work on your CV. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |
+| Load test | **k6** | Scriptable in JavaScript; gives p50/p95 numbers for a resume bullet. Measure cold vs warm separately. |
+
+## Hosting notes that come from the stack choices
+- The api holds an ONNX model in memory, so its pod memory request must be sized
+  for that.
+- OpenSearch is the most expensive piece. Decide in-cluster vs managed before
+  writing Terraform, because it drives cost and module design.
+- The README mentions a Redis job queue for ingestion. Nothing uses one; either
+  cut that line or build it.

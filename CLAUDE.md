@@ -4,6 +4,8 @@ Hybrid (lexical + semantic) search engine over open-source code/docs, with a
 custom rank-fusion layer. Architecture, ranking formula, stack: `README.md`.
 Build order + checklist: `docs/roadmap.md` (check before starting, update as
 items complete). Why decisions were made: `docs/session-handoff.md`.
+**Tech stack + why each choice, per roadmap item: `docs/tech-stack.md`. When you
+ finish a roadmap item, add/update its section there (what, why, alternatives).**
 
 **Repo:** https://github.com/Slay-MIT/codesearch
 
