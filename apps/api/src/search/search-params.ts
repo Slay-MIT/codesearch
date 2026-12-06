@@ -1,6 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { MAX_LIMIT } from "../retrieval/opensearch-lexical.retriever";
-import { SearchFilters } from "../retrieval/types";
+import { MAX_LIMIT, SearchFilters } from "../retrieval/types";
 
 export const DEFAULT_LIMIT = 10;
 export const MAX_QUERY_LENGTH = 200;

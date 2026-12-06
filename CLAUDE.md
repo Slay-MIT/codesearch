@@ -11,7 +11,7 @@ items complete). Why decisions were made: `docs/session-handoff.md`.
 
 How to run/try everything by hand: `docs/try-it.md`.
 
-`services/ingestion-worker` (Python) — 66 unit + 11 integration tests passing:
+`services/ingestion-worker` (Python) — 67 unit + 11 integration tests passing:
 - `config.py`, `chunker.py`, `github_fetcher.py` (also `get_repo_metadata`:
   stars + `pushed_at`, cached with the default-branch call), `models.py`
   (`ChunkRecord` incl. `stars`/`pushed_at`, deterministic `chunk_id`),
@@ -21,14 +21,17 @@ How to run/try everything by hand: `docs/try-it.md`.
 - `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited
 
-`apps/api` (NestJS 11) — 50 unit + 7 integration tests passing: validated
+`apps/api` (NestJS 11) — 80 unit + 19 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
-`retrieval/` (`LexicalRetriever` port + `OpenSearchLexicalRetriever`, native
-`fetch`, no SDK), `search/` (`GET /search/lexical` DEBUG endpoint: raw BM25,
-validated params, 400/502 mapping).
+`retrieval/` (ports in `types.ts`; `OpenSearchLexicalRetriever`, native
+`fetch`, no SDK; `TransformersQueryEmbedder`, which runs the ONNX model in-process
+and loads it on the first query; `PgvectorSemanticRetriever`, `pg` Pool, cosine), `search/`
+(DEBUG endpoints `GET /search/lexical` (raw BM25) and `GET /search/semantic`
+(cosine `similarity`); shared param validation; any `RetrievalError` → 502).
 
-**Not yet built:** api semantic retrieval + query embedding, rank fusion,
-`/search`, Redis cache, readiness check; `apps/web`; Terraform; Playwright e2e.
+**Not yet built:** rank fusion, `/search`, Redis cache, readiness check (should
+also warm the embedding model); `apps/web`; Terraform; Playwright e2e. api
+integration specs are not yet run in CI (roadmap item).
 
 ## Local dev commands
 
@@ -47,6 +50,7 @@ python -m venv .venv-full; .venv-full\Scripts\pip install -r requirements-dev.tx
 # api (from repo root)
 pnpm install --frozen-lockfile
 pnpm lint; pnpm typecheck; pnpm test
+$env:RUN_INTEGRATION="1"; pnpm test   # + live OpenSearch/pgvector + real model parity (~90 MB download once)
 pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/health
 ```
 
@@ -71,7 +75,16 @@ pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/healt
   not in the stores.
 - Embedding dim (384, all-MiniLM-L6-v2) is fixed in `embedder.EMBEDDING_DIM`
   and the pgvector column; changing the model means a schema migration. The
-  api must embed queries with the same model.
+  api embeds queries with the same model's ONNX export (`Xenova/all-MiniLM-L6-v2`)
+  in **fp32**. Don't switch it to q8/quantised: measured cosine vs the Python
+  vectors drops from 1.000 to ~0.986. Changing either side means regenerating
+  `apps/api/test/fixtures/query-embeddings.json` with
+  `scripts/make_query_parity_fixture.py` (needs `.venv-full`).
+- Any api test that runs onnxruntime must opt into
+  `@jest-environment ./test/onnx-environment.ts` (Jest's per-file realm breaks
+  onnxruntime's typed-array checks).
+- `apps/api/test/fixtures/code_chunks.schema.sql` is a copy of the worker's
+  `SCHEMA_SQL`, drift-guarded like the index mapping.
 - api pins: NestJS 11 (12 is ESM-only → breaks Jest on Node 20), TypeScript
   5.9 (7.x unsupported by ts-jest/typescript-eslint). Revisit when upgrading Node.
 - Integration tests use unique index/repo names and clean up, so they're safe

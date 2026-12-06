@@ -1,6 +1,6 @@
-import { LexicalHit, LexicalRetriever, LexicalSearchError, SearchFilters } from "./types";
+import { LexicalHit, LexicalRetriever, LexicalSearchError, MAX_LIMIT, SearchFilters } from "./types";
 
-export const MAX_LIMIT = 100;
+export { MAX_LIMIT }; // kept so existing importers don't break
 const REQUEST_TIMEOUT_MS = 5000;
 
 /**
