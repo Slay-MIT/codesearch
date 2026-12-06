@@ -130,6 +130,20 @@ Rejected ideas, and why:
   prose matches every topic). That is input for fusion, and maybe for a
   per-path prior.
 
+## 2026-12-06 — rank fusion
+
+- Weighted linear fusion, as the README promises, rather than RRF: it can
+  take in the popularity and recency priors and gives an interpretable
+  breakdown. BM25 is max-normalised, not min-max (10.0 / 9.9 must not become
+  1 / 0). Cosine is kept absolute.
+- Mutation-checked the BM25 tests: a min-max mutant failed 5 of them.
+- Smoke on real data: agreement between the retrievers works, but semantic is
+  under-weighted in practice (cosine ~0.1–0.45 vs a top BM25 hit that always
+  scores 1). Recorded in `docs/ranking.md` and left to the measured tuning item.
+- Stacking: PR #3 merged into `feat/api-lexical-retrieval`, not `main`;
+  PR #4 lands that branch on `main`. The fusion branch stacks on it.
+
 ## Immediate next steps
 
-See `docs/roadmap.md`. Next: the rank-fusion module (Opus).
+See `docs/roadmap.md`. Next: `/search` endpoint (retrievers in parallel →
+`fuse` → breakdown) + readiness check, then the ranking evaluation item.
