@@ -54,6 +54,17 @@ You should end with `done: 1 repos, 5 files, 48 chunks`. `--max-files` keeps it 
 index a whole repo. Unauthenticated GitHub allows 60 requests/hour — set `$env:GITHUB_TOKEN`
 (a token with **no scopes**; never commit it) for more.
 
+**Before indexing the whole 15-repo corpus, check what it costs** (works in the lean venv,
+needs no Docker, downloads and writes nothing):
+
+```powershell
+.venv\Scripts\python -m src.cli --dry-run
+```
+It prints files and GitHub requests per repo (983 files = 1013 requests at the time of writing)
+and compares the total with your remaining quota. Exit code 3 means the quota is too small:
+without a token it always is, so set `$env:GITHUB_TOKEN` first. `--repo OWNER/NAME` and
+`--max-files N` work with `--dry-run` too.
+
 ## Run the API and open it
 
 ```powershell

@@ -112,6 +112,66 @@ def test_failed_repos_return_1(config_file, monkeypatch, capsys):
     assert "a/b" in capsys.readouterr().err
 
 
+def _install_dry_run_fakes(monkeypatch, plan, quota, record):
+    """--dry-run must need only the fetcher: any store/embedder construction fails the test."""
+    from src.github_fetcher import RateLimit  # noqa: F401  (documenting the quota type)
+
+    class FakeFetcher:
+        def __init__(self, token=None):
+            record["token"] = token
+
+        def get_rate_limit(self):
+            return quota
+
+    def boom(*args, **kwargs):
+        raise AssertionError("--dry-run must not construct stores or the embedder")
+
+    monkeypatch.setattr("src.github_fetcher.GitHubRepoFetcher", FakeFetcher)
+    monkeypatch.setattr("src.plan.plan_ingestion", lambda fetcher, config, **kw: plan)
+    for modname, attr in [
+        ("src.embedder", "Embedder"),
+        ("src.opensearch_writer", "OpenSearchWriter"),
+        ("src.vector_store", "PgVectorStore"),
+        ("src.pipeline", "IngestionPipeline"),
+    ]:
+        monkeypatch.setattr(f"{modname}.{attr}", boom)
+
+
+def test_dry_run_prints_report_and_returns_0_when_quota_suffices(config_file, monkeypatch, capsys):
+    from src.github_fetcher import RateLimit
+    from src.plan import IngestionPlan, RepoPlan
+
+    plan = IngestionPlan(repos=[RepoPlan("a/b", 5, "2026-12-01T00:00:00Z", 10, 3)])
+    record = {}
+    _install_dry_run_fakes(monkeypatch, plan, RateLimit(5000, 4000, 0), record)
+    monkeypatch.setenv("GITHUB_TOKEN", "tok")
+
+    assert cli.main(["--config", str(config_file), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "a/b" in out and "verdict: OK" in out
+    assert record["token"] == "tok"
+
+
+def test_dry_run_returns_3_when_quota_is_too_small(config_file, monkeypatch, capsys):
+    from src.github_fetcher import RateLimit
+    from src.plan import IngestionPlan, RepoPlan
+
+    plan = IngestionPlan(repos=[RepoPlan("a/b", 5, "2026-12-01T00:00:00Z", 100, 30)])
+    _install_dry_run_fakes(monkeypatch, plan, RateLimit(60, 55, 0), {})
+
+    assert cli.main(["--config", str(config_file), "--dry-run"]) == 3
+    assert "NOT ENOUGH" in capsys.readouterr().out
+
+
+def test_dry_run_returns_1_when_a_repo_is_not_found(config_file, monkeypatch, capsys):
+    from src.github_fetcher import RateLimit
+    from src.plan import IngestionPlan
+
+    _install_dry_run_fakes(monkeypatch, IngestionPlan(failed=["a/b"]), RateLimit(5000, 5000, 0), {})
+    assert cli.main(["--config", str(config_file), "--dry-run"]) == 1
+    assert "a/b" in capsys.readouterr().out
+
+
 def test_rate_limit_returns_3_and_closes_connection(config_file, monkeypatch, capsys):
     from src.github_fetcher import GitHubRateLimitError
 
