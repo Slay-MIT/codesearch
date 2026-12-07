@@ -13,6 +13,8 @@ DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "repos.yaml
 
 
 def build_parser() -> argparse.ArgumentParser:
+    # Exit codes: 0 ok / 1 repos failed or not found / 2 bad config / 3 rate-limited
+    # (with --dry-run: quota too small for a full run).
     p = argparse.ArgumentParser(
         prog="ingestion-worker",
         description="Fetch, chunk, embed and index repos into OpenSearch + pgvector.",
@@ -27,8 +29,31 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--max-files", type=int, default=None, help="cap files per repo (smoke tests)")
     p.add_argument("--batch-size", type=int, default=64, help="chunks per embed/write batch")
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list files per repo and compare the GitHub request cost to your remaining "
+        "quota; downloads, embeds and writes nothing (no Docker needed)",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     return p
+
+
+def _dry_run(config, only: set[str] | None, max_files: int | None) -> int:
+    from src.github_fetcher import GitHubRateLimitError, GitHubRepoFetcher
+    from src.plan import format_report, plan_ingestion, quota_sufficient
+
+    fetcher = GitHubRepoFetcher(token=ServiceConfig.from_env().github_token)
+    try:
+        plan = plan_ingestion(fetcher, config, only_repos=only, max_files_per_repo=max_files)
+        quota = fetcher.get_rate_limit()
+    except GitHubRateLimitError as exc:
+        print(f"error: GitHub rate limit hit (set GITHUB_TOKEN?): {exc}", file=sys.stderr)
+        return 3
+    print(format_report(plan, quota))
+    if plan.failed:
+        return 1
+    return 0 if quota_sufficient(plan, quota) else 3
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -50,6 +75,9 @@ def main(argv: list[str] | None = None) -> int:
         if unknown:
             print(f"error: repos not in config: {', '.join(sorted(unknown))}", file=sys.stderr)
             return 2
+
+    if args.dry_run:
+        return _dry_run(config, only, args.max_files)
 
     # Heavy modules are imported only once we know we're actually running.
     from src.embedder import Embedder

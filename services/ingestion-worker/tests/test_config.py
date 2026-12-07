@@ -26,6 +26,18 @@ max_file_size_bytes: 100000
     assert config.max_file_size_bytes == 100000
 
 
+def test_committed_repos_yaml_is_valid_and_varied():
+    """A YAML typo here would break every ingestion run, so the real file is loaded."""
+    from src.cli import DEFAULT_CONFIG
+
+    config = load_ingestion_config(DEFAULT_CONFIG)
+    names = [r.full_name for r in config.repos]
+    assert len(names) == len(set(names)), "duplicate repo in repos.yaml"
+    languages = {lang for r in config.repos for lang in r.languages}
+    assert {"py", "js", "ts", "go"} <= languages
+    assert 10 <= len(names) <= 20
+
+
 def test_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_ingestion_config(tmp_path / "does_not_exist.yaml")

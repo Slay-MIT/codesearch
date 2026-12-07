@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import requests
@@ -53,6 +54,34 @@ class RepoMetadata:
 
     stars: int = 0
     pushed_at: str = ""
+
+
+@dataclass(frozen=True)
+class RateLimit:
+    """Core REST quota. `reset` is a Unix timestamp (seconds, UTC)."""
+
+    limit: int
+    remaining: int
+    reset: int
+
+
+def is_excluded(path: str, patterns: Iterable[str]) -> bool:
+    """True if `path` matches any exclude pattern.
+
+    - A pattern ending in `/` is a *directory name* (or a `a/b/` run of them) and
+      only matches whole path segments: `test/` excludes `test/x.py` and
+      `pkg/test/x.py` but NOT `latest/x.py` or `pytest/x.py`. (A plain substring
+      match used to drop those too.)
+    - Any other pattern is a *filename suffix*: `_test.go` excludes `a/b_test.go`.
+    """
+    padded = f"/{path}"
+    for pattern in patterns:
+        if pattern.endswith("/"):
+            if f"/{pattern}" in padded:
+                return True
+        elif path.endswith(pattern):
+            return True
+    return False
 
 
 class _TransientError(Exception):
@@ -102,6 +131,13 @@ class GitHubRepoFetcher:
     def _get_default_branch(self, owner: str, name: str) -> str:
         return self._get_repo_info(owner, name)["default_branch"]
 
+    def get_rate_limit(self) -> RateLimit:
+        """Current core quota. GitHub does not count this call against the quota."""
+        core = self._get(f"{GITHUB_API_BASE}/rate_limit").json()["resources"]["core"]
+        return RateLimit(
+            limit=int(core["limit"]), remaining=int(core["remaining"]), reset=int(core["reset"])
+        )
+
     def get_repo_metadata(self, owner: str, name: str) -> RepoMetadata:
         info = self._get_repo_info(owner, name)
         return RepoMetadata(
@@ -129,7 +165,7 @@ class GitHubRepoFetcher:
 
             if not any(path.endswith(ext) for ext in config.include_extensions):
                 continue
-            if any(fragment in path for fragment in config.exclude_path_fragments):
+            if is_excluded(path, config.exclude_path_fragments):
                 continue
             if size > config.max_file_size_bytes:
                 logger.info("Skipping %s (%d bytes > max)", path, size)
