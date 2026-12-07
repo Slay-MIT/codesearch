@@ -35,7 +35,7 @@ by typing queries into a real page instead of editing URLs. Merged steps are mar
 
 ## Ship it
 
-- [ ] **Docker bundle** **S**. Dockerfiles for api, web and worker (bake the embedding model into the api image; size pod memory for it) + the `/ready` endpoint (checks OpenSearch + Postgres, used as the image/pod health check) + the image-build CI job.
+- [ ] **Docker bundle** **S**. Dockerfiles for api, web and worker (bake the embedding model into the api image; size pod memory for it) + the `/ready` endpoint + the image-build CI job. *`/ready` is already built (PR #11): `GET /ready` checks the OpenSearch index, Postgres and warms the embedding model, 503 + per-check report on failure, Redis deliberately excluded. Point the pod readiness probe at it; `/health` stays the liveness probe.*
 - [ ] Decide OpenSearch hosting (in-cluster vs managed) and ingestion trigger (Kubernetes Job/CronJob vs manual CLI), and cut or build the Redis "job queue" the README mentions. Decide **before** Terraform; it drives cost and module design **O**
 - [ ] Terraform: networking + AKS + OpenSearch modules **O**. Validate with `terraform plan` before touching Azure.
 - [ ] **Deploy bundle**: deploy to Azure (start the free-credit clock only when Terraform plans cleanly), capture demo recording + screenshots, then `terraform destroy` the same day and document reproduction steps in the README **O** for debugging, **S** for docs

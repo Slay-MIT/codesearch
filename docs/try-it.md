@@ -77,7 +77,8 @@ Open these in your browser (Firefox pretty-prints JSON):
 
 | URL | What you should see |
 |---|---|
-| <http://localhost:3001/health> | `{"status":"ok",...}` — the server is up |
+| <http://localhost:3001/health> | `{"status":"ok",...}` — the server is up (liveness; never checks dependencies) |
+| <http://localhost:3001/ready> | `{"ready":true,"checks":[opensearch, postgres, embedding-model]}`. The first call loads the model (~2 s), later calls are tens of ms. Stop Docker (or set `OPENSEARCH_HOST` to a dead port) and it returns **503** naming the failing check, while `/health` stays 200 |
 | <http://localhost:3001/search/lexical?q=session%20adapter&limit=3> | 3 chunks from psf/requests, each with `bm25` score, `stars`, `pushedAt` |
 | <http://localhost:3001/search/lexical?q=setup&language=py> | only `.py` files (`language` filter) |
 | <http://localhost:3001/search/lexical?q=requests&repo=psf/requests> | filter by repo |

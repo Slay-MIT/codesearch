@@ -170,13 +170,36 @@ tests could not.
   both could never win at `limit=10`.
 - **No new dependencies.**
 
+## Item: Readiness check `GET /ready` *(built)*: NestJS + plain TypeScript
+- **Liveness vs readiness:** `/health` answers "is the process alive?" and touches
+  nothing else. `/ready` answers "can it serve a search?". They are separate because
+  Kubernetes reacts differently: a failed liveness probe *restarts* the pod, a failed
+  readiness probe only *stops sending it traffic*. If `/health` checked Postgres, a
+  database blip would restart every healthy api pod for no benefit.
+- **What it checks:** the OpenSearch *index* (`GET /<index>/_count`, so a missing index
+  or red cluster fails, not just "server answers"), Postgres (`SELECT 1` on the same
+  pool queries use), and the embedding model. The model check runs one embedding, which
+  forces the ~1.8 s load (measured) before the pod takes traffic; once warm, later probes
+  skip inference. Measured earlier: a cold first query took ~1 s once and ~12 s another
+  time, so keeping that off a user's request matters.
+- **Design:** `ReadinessService` runs a list of `ReadinessCheck {name, run()}` in
+  parallel, each under its own 5 s timeout, and reports every outcome (one failure never
+  hides the others). The checks are injected, so the service is unit-tested with fakes and
+  the HTTP contract is tested by overriding one provider. A timeout only stops *waiting*:
+  a slow model load carries on in the background (the embedder shares one in-flight
+  promise), so the probe says 503 meanwhile and 200 once it finishes.
+- **Redis is deliberately not a check:** the planned cache fails open (a Redis outage
+  makes queries slower, not wrong), so it must not take pods out of rotation.
+- **Alternative:** one `/health?deep=true` endpoint. Rejected: the two probes have
+  different consequences, and a query flag makes it easy to point the wrong probe at it.
+- **No new dependencies.**
+
 ---
 
 ## Items still to build *(planned; choices are current plans)*
 
 | Item | Planned stack | Why / notes |
 |---|---|---|
-| Readiness (split): boot-time model warm-up ships with the web UI bundle; `/ready` ships with the Docker bundle | NestJS (existing) | Checks OpenSearch + Postgres and warms the embedding model so no user pays the model load. Measured: first query was ~1 s once and ~12 s another time, so this matters. Liveness (`/health`) stays dependency-free. |
 | Multi-repo corpus *(slice 1 built; the real ingestion run is slice 2)* | Existing Python CLI + a `GITHUB_TOKEN` | Ranking can't be judged on one repo. 15 repos, chosen from GitHub metadata so stars and push dates vary (see the `repos.yaml` header). **Measured with `--dry-run`:** 983 files = 1013 requests (2 per repo to list, 1 per file to fetch). Unauthenticated GitHub allows 60/hour, so a token (5000/hour) is required and one run uses about 20% of it. **Why no caching or tarball download yet:** at this size one run fits in one hour's quota, and re-ingestion is idempotent (deterministic chunk ids), so a failed run can simply be repeated. The upgrade path if the corpus grows is `GET /repos/{o}/{n}/tarball`: one request per repo instead of one per file. **Exclude matching:** directory patterns (`test/`) match whole path segments and other patterns (`_test.go`) are filename suffixes, because the earlier substring match also dropped `latest/` and `pytest/`. |
 | Ranking evaluation | A small script + labelled query set; metrics such as MRR / precision@k | Measure before tuning: otherwise it's guessing. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
