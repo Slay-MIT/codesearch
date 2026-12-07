@@ -15,8 +15,10 @@ How to run/try everything by hand: `docs/try-it.md`.
 **Starting a new session? Read `docs/continue.md` first** (state, setup checks,
 remaining steps with model + time for each, session plan).
 
-`services/ingestion-worker` (Python) — 102 unit + 11 integration tests passing:
-- `config.py`, `chunker.py`, `github_fetcher.py` (also `get_repo_metadata`:
+`services/ingestion-worker` (Python) — 111 unit + 11 integration tests passing:
+- `config.py`, `chunker.py`, `github_fetcher.py` (`iter_files`: content from one
+  repo archive, 2 requests per repo in total; `list_files`: tree only, for `--dry-run`;
+  also `get_repo_metadata`:
   stars + `pushed_at`, cached with the default-branch call; `get_rate_limit`;
   `is_excluded` for path filtering), `plan.py` (`--dry-run`: files + GitHub
   request cost vs remaining quota, no stores needed), `models.py`
@@ -30,8 +32,9 @@ remaining steps with model + time for each, session plan).
 - `config/repos.yaml` — 15 repos (Python/JS/TS/Go; popular, obscure, stale,
   fresh). **Ingested 2026-12-07**: both stores hold the same 3914 chunks over all
   15 repos (8.4 min; zod alone is 36%, markdown 25%: expect them to dominate until
-  ranking is tuned). Re-running needs `GITHUB_TOKEN` (1013 requests; a token with no
-  scopes is enough), and is idempotent.
+  ranking is tuned). Re-running needs no token (30 requests) and is
+  idempotent, but never deletes: 15 of those chunks are zod symlink duplicates that the
+  worker no longer produces.
 
 `apps/api` (NestJS 11) — 166 unit + 24 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
@@ -55,7 +58,7 @@ only). `src/lib/` = response validation, error mapping, badge math, formatting;
 `src/components/` = result card, "why it ranked here" bars, degraded/error notices.
 This is slice 1 of the web UI bundle; filters, boot warm-up and Playwright are slice 2.
 
-**Not yet built:** Redis cache; ranking evaluation;
+**Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache; ranking evaluation;
 web filters + Playwright; Terraform. api integration specs are not yet run in CI
 (roadmap item).
 
@@ -96,6 +99,9 @@ pnpm --filter web build; pnpm --filter web start   # production build on :3000
   name matched as a whole path segment (`test/` skips `pkg/test/x.py`, not
   `latest/x.py`); any other pattern is a filename suffix (`_test.go`). Never revert to
   substring matching, and test a new pattern against real paths before trusting it.
+- Fetch repo content through the archive (`iter_files`), never one request per file, and
+  never extract an archive to disk (untrusted paths). New file filters go in `_is_wanted` so
+  `--dry-run` and real runs stay in step.
 - Chunk IDs are deterministic (hash of repo+path+line-range, not content) so
   re-ingestion is idempotent. Don't change `ChunkRecord.chunk_id` without
   updating both writers.

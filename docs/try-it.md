@@ -51,8 +51,9 @@ python -m venv .venv-full
 .venv-full\Scripts\python -m src.cli --repo psf/requests --max-files 5
 ```
 You should end with `done: 1 repos, 5 files, 48 chunks`. `--max-files` keeps it small; drop it to
-index a whole repo. Unauthenticated GitHub allows 60 requests/hour — set `$env:GITHUB_TOKEN`
-(a token with **no scopes**; never commit it) for more.
+index a whole repo. No GitHub token is needed: each repo costs 2 requests and GitHub allows 60 an
+hour without one. To index more than about 30 repos an hour, set `$env:GITHUB_TOKEN` (a token with
+**no scopes**; never commit it).
 
 **Before indexing the whole 15-repo corpus, check what it costs** (works in the lean venv,
 needs no Docker, downloads and writes nothing):
@@ -60,10 +61,10 @@ needs no Docker, downloads and writes nothing):
 ```powershell
 .venv\Scripts\python -m src.cli --dry-run
 ```
-It prints files and GitHub requests per repo (983 files = 1013 requests at the time of writing)
-and compares the total with your remaining quota. Exit code 3 means the quota is too small:
-without a token it always is, so set `$env:GITHUB_TOKEN` first. `--repo OWNER/NAME` and
-`--max-files N` work with `--dry-run` too.
+It prints the files per repo (they drive embedding time) and compares the GitHub requests a real
+run needs (30 for 15 repos) with your remaining quota. Exit code 3 means the quota is too small:
+wait for the reset or set `$env:GITHUB_TOKEN`. The dry run itself also uses 2 requests per repo.
+`--repo OWNER/NAME` and `--max-files N` work with `--dry-run` too.
 
 ## Run the API and open it
 
