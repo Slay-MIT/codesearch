@@ -176,7 +176,7 @@ tests could not.
 
 | Item | Planned stack | Why / notes |
 |---|---|---|
-| Readiness check (`/ready`) | NestJS (existing) | Checks OpenSearch + Postgres and warms the embedding model so no user pays the model load. Measured: first query was ~1 s once and ~12 s another time, so this matters. Liveness (`/health`) stays dependency-free. |
+| Readiness (split): boot-time model warm-up ships with the web UI bundle; `/ready` ships with the Docker bundle | NestJS (existing) | Checks OpenSearch + Postgres and warms the embedding model so no user pays the model load. Measured: first query was ~1 s once and ~12 s another time, so this matters. Liveness (`/health`) stays dependency-free. |
 | Multi-repo corpus | Existing Python CLI + a `GITHUB_TOKEN` | Ranking can't be judged on one repo. Unauthenticated GitHub allows 60 requests/hour (per `docs/try-it.md`); a token raises that limit substantially. |
 | Ranking evaluation | A small script + labelled query set; metrics such as MRR / precision@k | Measure before tuning: otherwise it's guessing. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
