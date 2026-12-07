@@ -6,7 +6,7 @@ import { PgvectorSemanticRetriever } from "./pgvector-semantic.retriever";
 import { TransformersQueryEmbedder } from "./transformers-query-embedder";
 import { LEXICAL_RETRIEVER, QUERY_EMBEDDER, QueryEmbedder, SEMANTIC_RETRIEVER } from "./types";
 
-const PG_POOL = Symbol("PG_POOL");
+export const PG_POOL = Symbol("PG_POOL");
 const DB_TIMEOUT_MS = 5000;
 
 @Module({
@@ -37,7 +37,7 @@ const DB_TIMEOUT_MS = 5000;
       useFactory: (pool: Pool, embedder: QueryEmbedder) => new PgvectorSemanticRetriever(pool, embedder),
     },
   ],
-  exports: [LEXICAL_RETRIEVER, SEMANTIC_RETRIEVER, QUERY_EMBEDDER],
+  exports: [LEXICAL_RETRIEVER, SEMANTIC_RETRIEVER, QUERY_EMBEDDER, PG_POOL],
 })
 export class RetrievalModule implements OnModuleDestroy {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}

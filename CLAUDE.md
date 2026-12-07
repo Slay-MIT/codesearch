@@ -23,8 +23,10 @@ How to run/try everything by hand: `docs/try-it.md`.
 - `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited
 
-`apps/api` (NestJS 11) — 151 unit + 19 integration tests passing: validated
+`apps/api` (NestJS 11) — 166 unit + 24 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
+`GET /ready` (`health/`: OpenSearch index + Postgres + embedding-model warm-up,
+per-check 5 s timeout, 503 + report if any fails; Redis deliberately excluded),
 `retrieval/` (ports in `types.ts`; `OpenSearchLexicalRetriever`, native
 `fetch`, no SDK; `TransformersQueryEmbedder`, which runs the ONNX model in-process
 and loads it on the first query; `PgvectorSemanticRetriever`, `pg` Pool, cosine), `search/`
@@ -36,9 +38,9 @@ chunkId, 4 normalised signals, weighted sum, per-result breakdown;
 retrievers in parallel via `allSettled`, `fuse`, `degraded` flag if one side is
 down, 502 only if both are).
 
-**Not yet built:** Redis cache, readiness check (should
-also warm the embedding model); `apps/web`; Terraform; Playwright e2e. api
-integration specs are not yet run in CI (roadmap item).
+**Not yet built:** Redis cache; multi-repo corpus; ranking evaluation;
+`apps/web`; Terraform; Playwright e2e. api integration specs are not yet run in
+CI (roadmap item).
 
 ## Local dev commands
 
