@@ -67,9 +67,12 @@ pnpm --filter web dev
 
 ## Status
 
-In progress. Built: ingestion pipeline, lexical and semantic retrieval, rank-fusion
-module. Next: the combined `/search` endpoint, then UI and deployment. Checklist and
-build order: `docs/roadmap.md`; current details: `CLAUDE.md`.
+In progress. Built: ingestion pipeline (15-repo corpus config, `--dry-run` quota check),
+lexical and semantic retrieval, rank fusion, `GET /search` (with graceful degradation),
+`GET /ready`, and the first slice of the web UI (search page with the "why it ranked
+here" breakdown). Next: UI filters and a browser smoke test, ingesting the corpus, ranking
+evaluation, then deployment. Checklist and build order: `docs/roadmap.md`; current details:
+`CLAUDE.md`.
 
 ## License
 

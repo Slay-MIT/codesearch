@@ -194,6 +194,37 @@ tests could not.
   different consequences, and a query flag makes it easy to point the wrong probe at it.
 - **No new dependencies.**
 
+## Item: Web UI, slice 1 *(built)*: Next.js 16 + React 19 + Tailwind 4
+Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 20.9+; this repo runs 20.20).
+- **Why Next.js with server components:** the search page is an `async` server component
+  that reads `?q=`, calls the api while rendering and returns finished HTML. So there is no
+  client-side data fetching, **no CORS change on the api**, and the api's address
+  (`API_URL`, deliberately not `NEXT_PUBLIC_*`) never reaches the browser. Alternative: a
+  Vite + React SPA, which would need CORS, a public api URL and client fetching/state code.
+- **Why a plain GET form (`next/form`):** every search has a shareable URL (`/?q=...`), the
+  back button works, and it still works without JavaScript. It navigates on the client when
+  JS is present.
+- **Why a `Suspense` boundary keyed on the query:** the form and header render instantly and
+  a skeleton shows while the api works (the very first query loads the model, ~1.3 s measured).
+- **Validate the response, don't cast it:** `parseSearchResponse` checks the api's JSON, so
+  the two apps deploying out of step gives a clear "unexpected response" error, not a crash.
+- **"Why it ranked here":** one bar per signal, sized by its share of the final score
+  (contributions sum to the score, so the bars of a result add up to 100%). Raw BM25 / cosine
+  values are in the tooltip. This is what the project's ranking story looks like on screen.
+- **Safe by construction:** code is rendered as React text (escaped), checked with a query
+  whose results contain `<`; GitHub links are built from a fixed `https://github.com/` prefix
+  with encoded path segments.
+- **Testing:** Jest + ts-jest on the pure logic in `src/lib` (47 tests: response validation,
+  error mapping, badge math, formatting). No component tests: they would mostly restate the
+  markup. The one browser test is the Playwright smoke test in slice 2.
+- **Tailwind 4:** CSS-first (`@import "tailwindcss"`), plugin `@tailwindcss/postcss`; no config file.
+- **Pinned:** TypeScript 5.9 like the api (7.0.2 is current but ts-jest/typescript-eslint don't
+  support it). No `eslint-config-next` / React-hooks lint rules yet: only the api's rule set.
+- **Alternatives rejected:** shadcn/ui or a component library (overkill for one page),
+  React Query/SWR (nothing to cache or refetch client-side), Vitest (Jest is already the repo's runner).
+- **New dependencies:** `next`, `react`, `react-dom`, `tailwindcss`, `@tailwindcss/postcss` plus the
+  same lint/test toolchain as the api.
+
 ---
 
 ## Items still to build *(planned; choices are current plans)*
@@ -203,7 +234,6 @@ tests could not.
 | Multi-repo corpus *(slice 1 built; the real ingestion run is slice 2)* | Existing Python CLI + a `GITHUB_TOKEN` | Ranking can't be judged on one repo. 15 repos, chosen from GitHub metadata so stars and push dates vary (see the `repos.yaml` header). **Measured with `--dry-run`:** 983 files = 1013 requests (2 per repo to list, 1 per file to fetch). Unauthenticated GitHub allows 60/hour, so a token (5000/hour) is required and one run uses about 20% of it. **Why no caching or tarball download yet:** at this size one run fits in one hour's quota, and re-ingestion is idempotent (deterministic chunk ids), so a failed run can simply be repeated. The upgrade path if the corpus grows is `GET /repos/{o}/{n}/tarball`: one request per repo instead of one per file. **Exclude matching:** directory patterns (`test/`) match whole path segments and other patterns (`_test.go`) are filename suffixes, because the earlier substring match also dropped `latest/` and `pytest/`. |
 | Ranking evaluation | A small script + labelled query set; metrics such as MRR / precision@k | Measure before tuning: otherwise it's guessing. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
-| Web UI | **Next.js + TypeScript + Tailwind** (from the README) | Next.js gives routing/SSR and is the common employer-recognized choice; Tailwind keeps styling fast. Alternative: plain React + Vite (simpler, no SSR). |
 | CI for integration + e2e | GitHub Actions service containers; **Playwright** for e2e | Playwright drives a real browser and is the current standard (vs Cypress/Selenium). One e2e smoke test per UI, as per the project rules. |
 | Dockerfiles | Multi-stage Docker builds | Kubernetes only runs images. Bake the embedding model into the api image to avoid a 90 MB download at pod start. |
 | Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code; mirrors the production cloud-platform work on your CV. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |
