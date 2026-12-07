@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { OpenSearchFacetSource } from "../src/retrieval/opensearch-facets";
 import { OpenSearchLexicalRetriever } from "../src/retrieval/opensearch-lexical.retriever";
 
 /**
@@ -61,6 +62,12 @@ run("OpenSearchLexicalRetriever (live OpenSearch)", () => {
     const inRepo = await retriever.search("def class print", { repo: "o/py-lib" }, 10);
     expect(inRepo.every((h) => h.repo === "o/py-lib")).toBe(true);
     expect(await retriever.search("retry", { repo: "nope/none" }, 10)).toEqual([]);
+  });
+
+  it("lists the languages and repos that exist, most common first", async () => {
+    const facets = await new OpenSearchFacetSource(HOST, index).facets();
+    expect(facets.languages).toEqual([{ value: "py", count: 2 }, { value: "ts", count: 1 }]);
+    expect(facets.repos).toEqual([{ value: "o/py-lib", count: 2 }, { value: "o/ts-lib", count: 1 }]);
   });
 
   it("respects limit and returns [] when nothing matches", async () => {

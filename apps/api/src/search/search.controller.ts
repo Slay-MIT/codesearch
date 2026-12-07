@@ -1,5 +1,8 @@
 import { BadGatewayException, Controller, Get, Inject, Query } from "@nestjs/common";
 import {
+  FACET_SOURCE,
+  Facets,
+  FacetSource,
   LEXICAL_RETRIEVER,
   LexicalHit,
   LexicalRetriever,
@@ -33,12 +36,19 @@ export class SearchController {
     private readonly search: SearchService,
     @Inject(LEXICAL_RETRIEVER) private readonly lexical: LexicalRetriever,
     @Inject(SEMANTIC_RETRIEVER) private readonly semantic: SemanticRetriever,
+    @Inject(FACET_SOURCE) private readonly facetSource: FacetSource,
   ) {}
 
   @Get()
   fusedSearch(@Query() query: Record<string, unknown>): Promise<SearchResponse> {
     const { q, filters, limit } = parseSearchParams(query);
     return mapUpstreamErrors(() => this.search.search(q, filters, limit));
+  }
+
+  /** The filter values that exist in the index (for the UI's language/repo dropdowns). */
+  @Get("facets")
+  facets(): Promise<Facets> {
+    return mapUpstreamErrors(() => this.facetSource.facets());
   }
 
   @Get("lexical")

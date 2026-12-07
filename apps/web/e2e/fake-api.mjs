@@ -1,0 +1,83 @@
+// A tiny stand-in for the real api, used only by the Playwright smoke test.
+//
+// Why fake it: the browser test is about the UI (form -> URL -> server-rendered results, filters,
+// banners), not about OpenSearch or Postgres, which have their own integration tests. A fake makes
+// the test fast and deterministic, and lets CI run it without Docker or an embedding model.
+//
+// It speaks the same JSON as apps/api: /search (with language/repo filters), /search/facets and
+// /health. Two magic queries trigger the failure states: "degraded" and "down".
+import { createServer } from "node:http";
+
+const PORT = Number(process.env.PORT ?? 3101);
+
+const chunk = (id, repo, path, language, content, stars) => ({
+  chunkId: id,
+  repo,
+  path,
+  startLine: 1,
+  endLine: 12,
+  language,
+  content,
+  stars,
+  pushedAt: "2026-11-30T10:00:00Z",
+});
+
+const CHUNKS = [
+  chunk("c1", "psf/requests", "src/requests/adapters.py", "py", "def send(self, request):\n    # retry failed requests\n    return self.max_retries", 52000),
+  chunk("c2", "psf/requests", "src/requests/sessions.py", "py", "class Session:\n    def request(self, method, url): ...", 52000),
+  chunk("c3", "colinhacks/zod", "packages/zod/src/retry.ts", "ts", "export function retry<T>(fn: () => T) { return fn(); }", 36000),
+];
+
+function toResult(c, rank) {
+  // Fixed, plausible numbers: lexical dominates, then recency, semantic, popularity.
+  const contributions = { lexical: 0.4 - rank * 0.05, semantic: 0.15, popularity: 0.02, recency: 0.09 };
+  const score = Object.values(contributions).reduce((a, b) => a + b, 0);
+  return {
+    ...c,
+    score,
+    breakdown: {
+      signals: { lexical: 1 - rank * 0.1, semantic: 0.5, popularity: 0.3, recency: 0.9 },
+      contributions,
+      raw: { bm25: 4.2 - rank, similarity: 0.5 },
+      matchedBy: ["lexical", "semantic"],
+    },
+  };
+}
+
+function tally(key) {
+  const counts = new Map();
+  for (const c of CHUNKS) counts.set(c[key], (counts.get(c[key]) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([value, count]) => ({ value, count }));
+}
+
+function send(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+createServer((req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const q = url.searchParams.get("q") ?? "";
+
+  if (url.pathname === "/health") return send(res, 200, { status: "ok" });
+  if (url.pathname === "/search/facets") {
+    return send(res, 200, { languages: tally("language"), repos: tally("repo") });
+  }
+  if (url.pathname === "/search") {
+    if (!q) return send(res, 400, { statusCode: 400, message: "q is required" });
+    if (q === "down") return send(res, 503, { statusCode: 503, message: "both stores down" });
+
+    const language = url.searchParams.get("language");
+    const repo = url.searchParams.get("repo");
+    const results = CHUNKS.filter((c) => (!language || c.language === language) && (!repo || c.repo === repo)).map(
+      toResult,
+    );
+    return send(res, 200, {
+      query: q,
+      count: results.length,
+      degraded: q === "degraded" ? ["semantic"] : [],
+      results,
+    });
+  }
+  send(res, 404, { statusCode: 404, message: "not found" });
+}).listen(PORT, "127.0.0.1", () => console.log(`fake api on http://127.0.0.1:${PORT}`));

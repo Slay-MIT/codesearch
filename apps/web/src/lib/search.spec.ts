@@ -75,6 +75,16 @@ describe("fetchSearch", () => {
     expect(init?.cache).toBe("no-store");
   });
 
+  it("sends only the filters that are set", async () => {
+    const both = json(200, response());
+    await fetchSearch("q", { baseUrl: "http://api", filters: { language: "py", repo: "psf/requests" }, fetchFn: both });
+    expect(String(both.mock.calls[0][0])).toBe("http://api/search?q=q&limit=10&language=py&repo=psf%2Frequests");
+
+    const none = json(200, response());
+    await fetchSearch("q", { baseUrl: "http://api", filters: {}, fetchFn: none });
+    expect(String(none.mock.calls[0][0])).toBe("http://api/search?q=q&limit=10");
+  });
+
   it("returns the parsed response", async () => {
     const out = await fetchSearch("retry", { baseUrl: "http://api", fetchFn: json(200, response()) });
     expect(out.count).toBe(1);

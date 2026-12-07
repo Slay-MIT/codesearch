@@ -36,7 +36,7 @@ remaining steps with model + time for each, session plan).
   idempotent, but never deletes: 15 of those chunks are zod symlink duplicates that the
   worker no longer produces.
 
-`apps/api` (NestJS 11) — 166 unit + 24 integration tests passing: validated
+`apps/api` (NestJS 11) — 175 unit + 25 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
 `GET /ready` (`health/`: OpenSearch index + Postgres + embedding-model warm-up,
 per-check 5 s timeout, 503 + report if any fails; Redis deliberately excluded),
@@ -44,22 +44,25 @@ per-check 5 s timeout, 503 + report if any fails; Redis deliberately excluded),
 `fetch`, no SDK; `TransformersQueryEmbedder`, which runs the ONNX model in-process
 and loads it on the first query; `PgvectorSemanticRetriever`, `pg` Pool, cosine), `search/`
 (DEBUG endpoints `GET /search/lexical` (raw BM25) and `GET /search/semantic`
-(cosine `similarity`); shared param validation; any `RetrievalError` → 502),
+(cosine `similarity`); `GET /search/facets` = the languages and repos in the index, for
+the UI's dropdowns; shared param validation; any `RetrievalError` → 502; `main.ts` warms
+the embedding model right after `listen()`, fire-and-forget),
 `ranking/` (pure `fuse(lexical, semantic, {limit, now, weights})`: union by
 chunkId, 4 normalised signals, weighted sum, per-result breakdown;
 `docs/ranking.md` explains every choice), and `GET /search` (`SearchService`:
 retrievers in parallel via `allSettled`, `fuse`, `degraded` flag if one side is
 down, 502 only if both are).
 
-`apps/web` (Next 16, React 19, Tailwind 4) — 47 unit tests passing (Jest, pure
-logic only): server-rendered search page at `/` (`?q=`) that calls the api's
-`GET /search` during rendering via `API_URL` (default `http://localhost:3001`; server-side
-only). `src/lib/` = response validation, error mapping, badge math, formatting;
-`src/components/` = result card, "why it ranked here" bars, degraded/error notices.
-This is slice 1 of the web UI bundle; filters, boot warm-up and Playwright are slice 2.
+`apps/web` (Next 16, React 19, Tailwind 4) — 64 unit tests (Jest, pure logic only) + 1
+Playwright smoke test: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
+the api's `GET /search` and `GET /search/facets` during rendering via `API_URL` (default
+`http://localhost:3001`; server-side only). `src/lib/` = response validation, error mapping,
+badge math, formatting, filters, facets; `src/components/` = form with filters, result card,
+"why it ranked here" bars, degraded/error notices. `e2e/` = the Playwright test and a fake api.
+The web UI bundle is done.
 
 **Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache; ranking evaluation;
-web filters + Playwright; Terraform. api integration specs are not yet run in CI
+the Playwright job in CI; Terraform. api integration specs are not yet run in CI
 (roadmap item).
 
 ## Local dev commands
@@ -86,6 +89,8 @@ pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/healt
 pnpm --filter api dev      # terminal 1: localhost:3001
 pnpm --filter web dev      # terminal 2: localhost:3000
 pnpm --filter web build; pnpm --filter web start   # production build on :3000
+pnpm --filter web exec playwright install chromium   # once (~170 MB, user cache)
+pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fake api, no Docker
 ```
 
 ## Rules specific to this project
@@ -142,6 +147,11 @@ pnpm --filter web build; pnpm --filter web start   # production build on :3000
   reason: it brings CORS back and exposes the api address. Validate the api's JSON
   (`parseSearchResponse`), never cast it. Next 16 needs Node >= 20.9; TypeScript stays at 5.9
   like the api. `next-env.d.ts` and `.next/` are generated and git-ignored.
+- `apps/web` filters and the Playwright test: filters live in the URL and the form is
+  `key`ed on them (uncontrolled inputs do not reset by themselves: "clear filters" once left
+  the old repo typed in). The e2e test runs against `e2e/fake-api.mjs`, which must keep the
+  api's JSON shape (`parseSearchResponse` rejects drift); the real stack is covered by the
+  api integration tests and a manual smoke run. Language values are file extensions (`ts`, `md`).
 - Known limitation: no stemming (`request` ≠ `requests`); tracked in the roadmap.
 - Ranking (`src/ranking/`) stays pure: no I/O, and time is passed in as `now`.
   Any change to a normaliser or weight must update `docs/ranking.md`, and must

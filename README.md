@@ -67,12 +67,12 @@ pnpm --filter web dev
 
 ## Status
 
-In progress. Built: ingestion pipeline (15-repo corpus config, `--dry-run` quota check),
-lexical and semantic retrieval, rank fusion, `GET /search` (with graceful degradation),
-`GET /ready`, and the first slice of the web UI (search page with the "why it ranked
-here" breakdown), and a 15-repo corpus (3,914 chunks) indexed in both stores. Next: UI
-filters and a browser smoke test, ranking evaluation, on-demand indexing of any public
-repo, then deployment. Checklist and build order: `docs/roadmap.md`; current details:
+In progress. Built: ingestion pipeline (15-repo corpus, one archive download per repo, `--dry-run`
+quota check), lexical and semantic retrieval, rank fusion, `GET /search` (with graceful
+degradation), `GET /ready`, and the web UI (search page with the "why it ranked here"
+breakdown, language/repo filters, a browser smoke test), over a 15-repo corpus (3,914 chunks)
+indexed in both stores. Next: CI for the browser test, ranking evaluation, indexing any public
+repo on demand, then deployment. Checklist and build order: `docs/roadmap.md`; current details:
 `CLAUDE.md`.
 
 ## License

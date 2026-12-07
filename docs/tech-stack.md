@@ -216,7 +216,7 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
   with encoded path segments.
 - **Testing:** Jest + ts-jest on the pure logic in `src/lib` (47 tests: response validation,
   error mapping, badge math, formatting). No component tests: they would mostly restate the
-  markup. The one browser test is the Playwright smoke test in slice 2.
+  markup. The one browser test is the Playwright smoke test (slice 2).
 - **Tailwind 4:** CSS-first (`@import "tailwindcss"`), plugin `@tailwindcss/postcss`; no config file.
 - **Pinned:** TypeScript 5.9 like the api (7.0.2 is current but ts-jest/typescript-eslint don't
   support it). No `eslint-config-next` / React-hooks lint rules yet: only the api's rule set.
@@ -224,6 +224,31 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
   React Query/SWR (nothing to cache or refetch client-side), Vitest (Jest is already the repo's runner).
 - **New dependencies:** `next`, `react`, `react-dom`, `tailwindcss`, `@tailwindcss/postcss` plus the
   same lint/test toolchain as the api.
+
+## Item: Web UI, slice 2 *(built)*: filters, boot warm-up, Playwright
+- **Filters (web):** a language dropdown and a repo box with suggestions (`<input list>` + `<datalist>`:
+  with hundreds of repos you can type to narrow, which a `<select>` cannot do). Both are in the URL
+  (`/?q=retry&language=py&repo=psf/requests`), so a filtered search is a shareable link and Back works.
+  The form is still a plain GET form, so there is no client-side state to keep in step with the URL.
+- **Where the options come from:** a new api endpoint `GET /search/facets` (an OpenSearch `terms`
+  aggregation on `language` and `repo`, `size: 0` so no hits come back). Hard-coding the 15 repos would
+  have gone stale the moment on-demand indexing lands. Capped at 500 repos; a typed repo still works
+  past that. If the endpoint fails, the page hides the filters instead of failing (they are a convenience).
+- **Boot warm-up (api):** `main.ts` calls `warmUpEmbedder` right after `listen()`, without awaiting it.
+  The api answers `/health` immediately while the model loads in the background, and a failure is only
+  logged (searches then degrade to keyword-only and `/ready` says why). Measured: first search after boot
+  72 ms, against about 1.3 s when the model loaded on the first query.
+- **Playwright, against a fake api:** one test drives a real Chromium through the **production** build
+  (`next build` + `next start`) and a 90-line fake api (`e2e/fake-api.mjs`). It checks search, the four
+  "why" bars, both filters, "clear filters", the partial-results banner and the unavailable notice. A fake
+  keeps it fast and deterministic and lets CI run it without Docker or a model; the real stores are
+  covered by the api integration tests. Cost: the fake must keep the api's JSON shape, and the web app's
+  response validation fails the test if it drifts.
+- **What the test caught:** after "clear filters" the repo box still showed the old repo and the next
+  search silently reused it, because uncontrolled inputs do not reset when the URL changes. Fixed by giving
+  the form a `key` built from the query and filters.
+- **Alternatives:** Cypress or Selenium (Playwright auto-waits and ships its browsers); component tests
+  with React Testing Library (cheaper, but they would not have seen the form/URL interaction that broke).
 
 ## Item: Multi-repo corpus *(built)*: existing Python CLI + `GITHUB_TOKEN`
 - **What:** 15 repos (5 Python, 2 JS, 3 TS, 5 Go) chosen from GitHub metadata so stars and push
@@ -277,7 +302,7 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 | Keep it fresh | Content hashes per file, scheduled job | Re-embed only what changed and delete what is gone. |
 | Vector index | pgvector **HNSW** | Semantic search scans every chunk today: fine at 4k, slow at hundreds of thousands. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
-| CI for integration + e2e | GitHub Actions service containers; **Playwright** for e2e | Playwright drives a real browser and is the current standard (vs Cypress/Selenium). One e2e smoke test per UI, as per the project rules. |
+| CI for integration + e2e | GitHub Actions service containers; the existing **Playwright** test (`pnpm --filter web e2e`) | The test is written and passes locally; CI only needs the browser installed (cache it) and the report uploaded on failure. |
 | Dockerfiles | Multi-stage Docker builds | Kubernetes only runs images. Bake the embedding model into the api image to avoid a 90 MB download at pod start. |
 | Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code; mirrors the production cloud-platform work on your CV. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |
 | Load test | **k6** | Scriptable in JavaScript; gives p50/p95 numbers for a resume bullet. Measure cold vs warm separately. |

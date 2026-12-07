@@ -87,6 +87,7 @@ Open these in your browser (Firefox pretty-prints JSON):
 | <http://localhost:3001/search/lexical> | 400 `q is required` (input validation) |
 | <http://localhost:3001/search/semantic?q=how%20do%20I%20retry%20failed%20requests&limit=3> | nearest chunks by meaning, each with `similarity` (cosine, ~0–1). First query ~1 s (model load; the very first run also downloads ~90 MB), then tens of ms |
 | <http://localhost:3001/search/semantic?q=timeout&language=py> | same filters as lexical |
+| <http://localhost:3001/search/facets> | the languages and repos that exist in the index, with chunk counts, most common first (this fills the UI's dropdowns) |
 
 Things worth trying, and what they teach:
 - Search `RateLimiter`, then `rate limiter`: same hits — the code-aware analyzer splits
@@ -116,10 +117,26 @@ Type a query and press Enter. What to look at:
   sized by its share of the final score, biggest first. Hover a bar for the raw BM25 / cosine value.
 - Search `RateLimiter` (an exact identifier) and then `how do I retry failed requests` (a concept):
   watch the keyword bar dominate the first and the meaning bar the second.
+- **Filters:** pick a language, type or pick a repo (the suggestions show chunk counts), press Search. The
+  URL gains `&language=ts&repo=...`; "clear filters" removes them. Try `RateLimiter` with language `go`
+  versus `ts`. If the api is down the filters disappear, but the search box still works.
 - Stop the api and search again: you get a clear "Search is unavailable" notice, not a crash.
   If only one store is down you get the other side's results plus a yellow "Partial results" banner.
+- When the api starts it loads the embedding model in the background ("embedding model ready (… ms)"
+  in its log), so your first search does not wait for it.
 - The web app finds the api at `API_URL` (default `http://localhost:3001`):
   `$env:API_URL="http://localhost:3011"; pnpm --filter web dev` to point it elsewhere.
+
+## Run the browser test
+
+```powershell
+pnpm --filter web exec playwright install chromium   # once; ~170 MB into your user cache
+pnpm --filter web e2e                                # needs no Docker and none of your servers
+```
+
+It builds the web app, starts a fake api on port 3101 and the app on 3100, and drives a real Chromium
+through search, filters and the two failure states. After a failure, `pnpm --filter web exec playwright
+show-trace <the trace.zip it names>` replays it.
 
 ## Look at the data directly
 
