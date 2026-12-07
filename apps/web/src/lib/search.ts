@@ -3,6 +3,7 @@
  * cast: it crosses a network boundary, and a shape mismatch (api and web deployed
  * out of step) should become a clear error, not a crash deep inside a component.
  */
+import type { Filters } from "./filters";
 
 export type Signal = "lexical" | "semantic" | "popularity" | "recency";
 export type SignalMap = Record<Signal, number>;
@@ -138,15 +139,19 @@ async function errorMessage(res: Response): Promise<string> {
 export interface SearchOptions {
   baseUrl: string;
   limit?: number;
+  /** Exact-match narrowing, applied by the api before scoring. */
+  filters?: Filters;
   /** Injectable so tests never touch the network. */
   fetchFn?: typeof fetch;
 }
 
 export async function fetchSearch(query: string, opts: SearchOptions): Promise<SearchResponse> {
-  const { baseUrl, limit = 10, fetchFn = fetch } = opts;
+  const { baseUrl, limit = 10, filters = {}, fetchFn = fetch } = opts;
   const url = new URL("/search", baseUrl);
   url.searchParams.set("q", query);
   url.searchParams.set("limit", String(limit));
+  if (filters.language) url.searchParams.set("language", filters.language);
+  if (filters.repo) url.searchParams.set("repo", filters.repo);
 
   let res: Response;
   try {
