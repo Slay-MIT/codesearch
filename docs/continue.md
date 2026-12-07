@@ -59,32 +59,38 @@ Reordered 2026-12-06: the **web UI comes first** so every later change (corpus,
 tuning) can be tried by typing queries into a page instead of editing URLs, and
 steps that touch the same files were merged into "bundles" (no scope was dropped).
 
-**Model key:** `/model sonnet` for well-specified building, tests and docs;
-`/model opus` only where marked (design decisions, Terraform, hard debugging).
+**Model key:** Sonnet for well-specified building, tests and docs; Opus only where
+marked (design decisions, Terraform, hard debugging). Claude cannot change the model of the
+session it runs in (only `/model` can), so in an Opus session it hands Sonnet items to a
+Sonnet subagent and reviews the result.
 **Times are my estimates**, for focused work including review and CI waits,
 good to about ±50%; infra items are the least predictable.
 
 | # | Item | Model | Est. time | Notes |
 |---|---|---|---|---|
-| 1 | **Web UI bundle**: Next.js search page, results + ranking badges, language/repo filters, degraded banner, one Playwright smoke test, plus model warm-up on API boot | Sonnet | 6–8 h (2 sessions) | Merges old UI + filters + Playwright + the warm-up half of readiness. The API already supports the filters. |
-| 2 | Multi-repo corpus (10–20 repos) | Sonnet | 1.5–2 h + ingest wall-clock | Needs a `GITHUB_TOKEN` (no scopes). Measure embedding time on 2 repos first. |
+| 1 (slice 1 done, slice 2 next) | **Web UI bundle**: Next.js search page, results + ranking badges, language/repo filters, degraded banner, one Playwright smoke test, plus model warm-up on API boot | Sonnet | 6–8 h (2 sessions) | Merges old UI + filters + Playwright + the warm-up half of readiness. The API already supports the filters. |
+| 2 (done) | Multi-repo corpus (15 repos), then archive downloads | Sonnet | done | 2 GitHub requests per repo; no token needed at this size. |
 | 3 | **CI bundle**: api integration tests + UI e2e job in one `ci.yml` pass | Sonnet | 1.5–2 h | Cache the ~90 MB model; Postgres service needs the schema fixture. |
 | 4a | Ranking evaluation: design the method (labelled queries, MRR / precision@k) | **Opus** | 1–1.5 h | |
 | 4b | Ranking evaluation: run, tune weights, update `docs/ranking.md` | Sonnet | 2–3 h | Semantic under-weighting, priors, changelog dominance, stemming. |
 | | **Resume-ready milestone** (items 1–4b) | | **12–16.5 h** | A working, tuned, tested, searchable demo. |
 | 5 | Redis cache | Sonnet | 1.5–2 h | Key = query + filters + limit + weights version. Fail open. |
-| 6 | **Docker bundle**: Dockerfiles + `/ready` + image-build CI job | Sonnet | 2.5–3.5 h | Bake the model into the api image. |
-| 7 | Hosting decisions (OpenSearch in-cluster vs managed; ingestion trigger) | **Opus** | ~1 h | Before Terraform; also cut or build the README's Redis "job queue". |
+| 5a | On-demand indexing: design (job states, retries, abuse limits) | **Opus** | 1–1.5 h | Added 2026-12-07. Gives the README's Redis job queue a purpose. |
+| 5b | On-demand indexing: build (api endpoint, queue, worker loop, UI status) | Sonnet | 5–7 h (2 sessions) | |
+| 5c | Keep it fresh: changed files only, delete removed chunks | Sonnet | 2–3 h | |
+| 5d | Vector index (HNSW) with latency + recall measurement | Sonnet | 1.5–2 h | Check recall with filters on. |
+| 6 | **Docker bundle**: Dockerfiles + `/ready` (already built) + image-build CI job | Sonnet | 2.5–3.5 h | Bake the model into the api image. |
+| 7 | Hosting decisions (OpenSearch in-cluster vs managed; how the worker scales) | **Opus** | ~1 h | Before Terraform. |
 | 8 | Terraform: networking + AKS + OpenSearch | **Opus** | 6–8 h (2 sessions) | Validate with `terraform plan` before touching Azure. |
 | 9 | **Deploy bundle**: deploy, record demo, `terraform destroy` same day, reproduction docs | **Opus** (debugging), Sonnet (docs) | 4–6 h | Start the free-credit clock only once #8 plans cleanly. |
 | 10 | k6 load test (p50/p95, cold vs warm) | Sonnet | ~1.5 h | |
 | 11 | README polish (diagram, numbers, GIF) | Sonnet | ~2 h | |
 
-**Total: roughly 30–40 focused hours (was 35–45).** The merges save about 5 h by
+**Total as estimated on 2026-12-06: roughly 30–40 focused hours; items 5a–5d add about 10–13.** The merges save about 5 h by
 avoiding repeated setup and context switches. They don't make the project cheap:
 the remaining time is real building and the cloud work.
 
-## Suggested sessions (each about 3–4 h)
+## Suggested sessions (each about 3–4 h; written before 5a–5d were added, which go between 5 and 6)
 
 | Session | Contents | Models |
 |---|---|---|
@@ -124,7 +130,9 @@ a deliberately smaller scope rather than trimming this one's quality.
 - `/next` builds one roadmap item end to end; `/wrap-up` ends a session.
 - Explain each step in detail: what, why, how it fits. Name the tech stack used
   and why, and add it to `docs/tech-stack.md` when an item is finished.
-- Open PRs automatically with `gh`. Stacked PRs: merge the parent first, then
+- Open PRs automatically with `gh`, and merge them once CI is green (user, 2026-12-07). Stop and
+  report after each roadmap item, and ask before anything risky: cost, secrets, deleting data,
+  rewriting `main`. Stacked PRs: merge the parent first, then
   retarget the child to `main`. Check a PR is still open before pushing to its branch.
 - Tests: unit with fakes; integration against Docker gated by `RUN_INTEGRATION=1`.
   Run the whole suite before claiming done.

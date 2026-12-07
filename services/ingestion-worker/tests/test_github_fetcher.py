@@ -1,10 +1,17 @@
-import base64
+import io
+import tarfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
 import pytest
+import requests
 import responses
 
 from src.config import IngestionConfig, RepoSpec
+from src import github_fetcher
 from src.github_fetcher import (
+    FetchedFile,
+    GitHubArchiveError,
     GitHubNotFoundError,
     GitHubRateLimitError,
     GitHubRepoFetcher,
@@ -40,6 +47,7 @@ def test_list_files_filters_by_extension_path_and_size():
                 {"path": "tests/test_api.py", "type": "blob", "size": 500},  # excluded path
                 {"path": "requests/huge.py", "type": "blob", "size": 5000},  # too big
                 {"path": "requests/sub", "type": "tree", "size": 0},  # not a blob
+                {"path": "LINK.md", "type": "blob", "mode": "120000", "size": 9},  # symlink
                 {"path": "README.md", "type": "blob", "size": 200},
             ]
         },
@@ -151,20 +159,141 @@ def test_repo_metadata_defaults_when_fields_missing_or_null():
     assert GitHubRepoFetcher().get_repo_metadata("a", "b") == RepoMetadata(stars=0, pushed_at="")
 
 
-@responses.activate
-def test_fetch_file_content_decodes_base64():
-    original = "print('hello world')"
-    encoded = base64.b64encode(original.encode("utf-8")).decode("ascii")
-    responses.add(
-        responses.GET,
-        "https://api.github.com/repos/psf/requests/contents/requests/api.py",
-        json={"encoding": "base64", "content": encoded},
-        status=200,
-    )
+TARBALL_URL = "https://api.github.com/repos/psf/requests/tarball"
+CODELOAD_URL = "https://codeload.github.com/psf/requests/legacy.tar.gz/HEAD"
 
-    fetcher = GitHubRepoFetcher()
-    content = fetcher.fetch_file_content("psf", "requests", "requests/api.py")
-    assert content == original
+
+def make_archive(files: dict[str, bytes], symlinks: dict[str, str] | None = None) -> bytes:
+    """A .tar.gz shaped like GitHub's: everything under one `<owner>-<name>-<sha>/` folder."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        root = tarfile.TarInfo("psf-requests-abc123")
+        root.type = tarfile.DIRTYPE
+        tar.addfile(root)
+        for path, data in files.items():
+            info = tarfile.TarInfo(f"psf-requests-abc123/{path}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        for path, target in (symlinks or {}).items():
+            info = tarfile.TarInfo(f"psf-requests-abc123/{path}")
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            tar.addfile(info)
+    return buf.getvalue()
+
+
+@pytest.fixture
+def no_retry_wait(monkeypatch):
+    """Keep tenacity's retries but not its backoff sleeps."""
+    monkeypatch.setattr(GitHubRepoFetcher._get.retry, "sleep", lambda s: None)
+    monkeypatch.setattr(GitHubRepoFetcher._download_archive.retry, "sleep", lambda s: None)
+
+
+@responses.activate
+def test_iter_files_applies_filters_and_costs_one_request():
+    archive = make_archive(
+        {
+            "README.md": b"# hi",
+            "requests/api.py": "x = 'é'".encode(),
+            "requests/api.rb": b"wrong extension",
+            "requests/huge.py": b"x" * 5000,
+            "tests/test_api.py": b"excluded directory",
+        },
+        symlinks={"link.py": "requests/api.py"},
+    )
+    responses.add(responses.GET, TARBALL_URL, body=archive, status=200)
+
+    files = list(GitHubRepoFetcher().iter_files(REPO, CONFIG))
+
+    # paths are repo-relative: the archive's top folder must not leak into chunk ids
+    assert files == [FetchedFile("README.md", "# hi"), FetchedFile("requests/api.py", "x = 'é'")]
+    assert len(responses.calls) == 1
+
+
+@responses.activate
+def test_iter_files_replaces_invalid_utf8_instead_of_failing():
+    responses.add(responses.GET, TARBALL_URL, body=make_archive({"a.py": b"ok \xff"}), status=200)
+    assert [f.text for f in GitHubRepoFetcher().iter_files(REPO, CONFIG)] == ["ok \ufffd"]
+
+
+@responses.activate
+def test_archive_redirect_is_followed_without_leaking_the_token():
+    responses.add(responses.GET, TARBALL_URL, status=302, headers={"Location": CODELOAD_URL})
+    responses.add(responses.GET, CODELOAD_URL, body=make_archive({"a.py": b"x"}), status=200)
+
+    files = list(GitHubRepoFetcher(token="fake-token-123").iter_files(REPO, CONFIG))
+
+    assert [f.path for f in files] == ["a.py"]
+    api_call, codeload_call = responses.calls
+    assert api_call.request.headers["Authorization"] == "Bearer fake-token-123"
+    assert "Authorization" not in codeload_call.request.headers
+
+
+def test_interrupted_archive_download_restarts_from_scratch(no_retry_wait, monkeypatch):
+    """Uses a real socket: the first response promises the full archive, then hangs up."""
+    archive = make_archive({"a.py": b"x = 1"})
+    bodies = [archive[:40], archive]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(archive)))
+            self.end_headers()
+            self.wfile.write(bodies.pop(0))
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(
+            github_fetcher, "GITHUB_API_BASE", f"http://127.0.0.1:{server.server_port}"
+        )
+        try:
+            files = list(GitHubRepoFetcher().iter_files(REPO, CONFIG))
+        finally:
+            server.shutdown()
+
+    assert files == [FetchedFile("a.py", "x = 1")]  # no leftover bytes from the first try
+    assert bodies == []  # both responses were used
+
+@responses.activate
+@pytest.mark.parametrize(
+    "body",
+    [b"not an archive", make_archive({"a.py": bytes(range(256)) * 3})[:200]],
+    ids=["garbage", "truncated"],
+)
+def test_unreadable_archive_raises_archive_error(body):
+    responses.add(responses.GET, TARBALL_URL, body=body, status=200)
+    with pytest.raises(GitHubArchiveError, match="psf/requests"):
+        list(GitHubRepoFetcher().iter_files(REPO, CONFIG))
+
+
+@responses.activate
+def test_oversized_archive_is_refused(monkeypatch):
+    monkeypatch.setattr(github_fetcher, "MAX_ARCHIVE_BYTES", 50)
+    responses.add(responses.GET, TARBALL_URL, body=make_archive({"a.py": b"x"}), status=200)
+    with pytest.raises(GitHubArchiveError, match="over 50 bytes"):
+        list(GitHubRepoFetcher().iter_files(REPO, CONFIG))
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    ("status", "error"), [(403, GitHubRateLimitError), (404, GitHubNotFoundError)]
+)
+def test_archive_errors_use_the_same_exception_types(status, error):
+    responses.add(responses.GET, TARBALL_URL, json={"message": "no"}, status=status)
+    with pytest.raises(error):
+        list(GitHubRepoFetcher().iter_files(REPO, CONFIG))
+    assert len(responses.calls) == 1  # not retried
+
+
+@responses.activate
+def test_connection_error_is_retried(no_retry_wait):
+    url = "https://api.github.com/repos/psf/requests"
+    responses.add(responses.GET, url, body=requests.ConnectionError("reset"))
+    responses.add(responses.GET, url, json={"default_branch": "main"}, status=200)
+    assert GitHubRepoFetcher()._get_default_branch("psf", "requests") == "main"
 
 
 @responses.activate

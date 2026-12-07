@@ -1,10 +1,10 @@
 """Dry-run planning: what would an ingestion run cost, without doing it?
 
-Listing a repo's files takes 2 GitHub requests (repo info + file tree); fetching
-the content costs 1 request *per file*. Unauthenticated GitHub allows 60 requests
-an hour, a token allows 5000, so a 15-repo corpus can only be ingested with a
-token, and the numbers here show how close it is to the limit before any file is
-downloaded, embedded or written. No embedder, no databases: just the fetcher.
+A real run costs 2 GitHub requests per repo (repo info + archive), whatever the
+number of files. Unauthenticated GitHub allows 60 requests an hour, a token allows
+5000. File counts are still reported because they drive embedding time. Planning
+itself also costs 2 requests per repo (repo info + file tree); the quota shown is
+what is left afterwards. No embedder, no databases: just the fetcher.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from src.github_fetcher import GitHubNotFoundError, RateLimit, RepoFile, RepoMet
 
 logger = logging.getLogger(__name__)
 
-LIST_REQUESTS_PER_REPO = 2  # GET /repos/{o}/{n} and GET .../git/trees/{branch}
+REQUESTS_PER_REPO = 2  # GET /repos/{o}/{n} and GET /repos/{o}/{n}/tarball
 
 
 class PlanFetcher(Protocol):
@@ -34,10 +34,6 @@ class RepoPlan:
     files: int
     kilobytes: int
 
-    @property
-    def requests(self) -> int:
-        return LIST_REQUESTS_PER_REPO + self.files
-
 
 @dataclass
 class IngestionPlan:
@@ -51,7 +47,7 @@ class IngestionPlan:
     @property
     def requests_needed(self) -> int:
         """Requests a real run would make (a fresh process has an empty repo cache)."""
-        return sum(r.requests for r in self.repos)
+        return REQUESTS_PER_REPO * len(self.repos)
 
 
 def quota_sufficient(plan: IngestionPlan, quota: RateLimit) -> bool:
@@ -60,10 +56,10 @@ def quota_sufficient(plan: IngestionPlan, quota: RateLimit) -> bool:
 
 def format_report(plan: IngestionPlan, quota: RateLimit) -> str:
     """Human-readable table plus a verdict against the remaining quota."""
-    lines = [f"{'repo':<36}{'stars':>8}  {'pushed':<10}{'files':>6}{'KB':>8}{'requests':>10}"]
+    lines = [f"{'repo':<36}{'stars':>8}  {'pushed':<10}{'files':>6}{'KB':>8}"]
     for r in plan.repos:
         lines.append(
-            f"{r.repo:<36}{r.stars:>8}  {r.pushed_at[:10]:<10}{r.files:>6}{r.kilobytes:>8}{r.requests:>10}"
+            f"{r.repo:<36}{r.stars:>8}  {r.pushed_at[:10]:<10}{r.files:>6}{r.kilobytes:>8}"
         )
     for name in plan.failed:
         lines.append(f"{name:<36}  NOT FOUND (renamed, deleted or private?)")
@@ -80,7 +76,7 @@ def format_report(plan: IngestionPlan, quota: RateLimit) -> str:
         short = plan.requests_needed - quota.remaining
         lines.append(
             f"verdict: NOT ENOUGH quota (short by {short}). "
-            "Set GITHUB_TOKEN (5000/hour), use --max-files, or wait for the reset."
+            "Set GITHUB_TOKEN (5000/hour), pick fewer repos with --repo, or wait for the reset."
         )
     return "\n".join(lines)
 

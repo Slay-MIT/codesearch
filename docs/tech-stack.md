@@ -44,8 +44,8 @@ tests could not.
 ## Item: Ingestion worker, fetch and chunk *(built)*
 **Stack:** Python, `requests` for the GitHub REST API, `tenacity` for retries,
 `pyyaml` + `python-dotenv` for config.
-- **`requests` + REST, not a GitHub SDK:** we need ~3 endpoints (tree, file
-  contents, repo metadata). An SDK adds a big dependency for little. Cost: we
+- **`requests` + REST, not a GitHub SDK:** we need ~3 endpoints (tree, repo
+  archive, repo metadata). An SDK adds a big dependency for little. Cost: we
   handle rate limits ourselves (exit code 3 on rate-limit).
 - **`tenacity`:** declarative retry/backoff for flaky network calls, instead of
   hand-written loops.
@@ -235,9 +235,8 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 - **Measured running it:** 15 repos, 981 files, **3914 chunks in 8.4 minutes** (the two-repo timing
   run predicted about 15, so it overestimated). Both stores hold the same 3914 chunks. The token
   was passed to the process as an environment variable only: never written to a file or the log.
-- **Why no caching or tarball download:** one run fits in one hour's quota, and re-ingestion is
-  idempotent (deterministic chunk ids), so a failed run is simply repeated. The upgrade path if the
-  corpus grows is `GET /repos/{o}/{n}/tarball`: one request per repo instead of one per file.
+- **Superseded the same day:** the per-file requests behind those numbers were replaced by archive
+  downloads (next section), so the corpus no longer needs a token.
 - **Exclude matching:** directory patterns (`test/`) match whole path segments and other patterns
   (`_test.go`) are filename suffixes, because the earlier substring match also dropped `latest/`
   and `pytest/`.
@@ -246,6 +245,27 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 - **Alternatives:** a bigger corpus (slower ingestion, no new information for evaluating ranking),
   or whole popular repos like fastapi/next.js (docs and examples would swamp everything).
 
+## Item: Archive downloads *(built)*: `requests` + Python's built-in `tarfile`
+- **What:** the worker downloads each repo as one `.tar.gz` (`GET /repos/{o}/{n}/tarball`) and reads
+  the files from it. Cost is 2 requests per repo (metadata + archive) whatever its size: 30 for the
+  corpus instead of 1013, inside the 60/hour allowed without a token. A token still raises the
+  ceiling to 5000/hour, roughly 2,500 repos.
+- **Measured (no token):** downloading, filtering and chunking all 15 repos took 14 s. Chunks are
+  identical to the per-file version for 14 repos; zod has 15 fewer because symlinks are skipped
+  instead of being indexed as copies of their targets.
+- **Temp file first, then read:** embedding a repo takes far longer than downloading it. Reading
+  straight from the network would keep the connection open throughout and make retries impossible.
+- **Never extracted to disk:** files are read in memory one at a time, so a malicious path in an
+  archive (`../../x`) cannot overwrite anything.
+- **Failure handling:** a dropped download restarts from zero; an oversized (over 200 MB) or corrupt
+  archive fails that repo only, not the run.
+- **Trade-off:** it downloads files we then filter out (zod: 10 MB for 334 files). Bandwidth is free
+  here and requests are not. Repos can also hide files from archives (`export-ignore`); none of the
+  15 lost a file that way.
+- **Alternatives:** `git clone --depth 1` (no API quota, but needs git in the image and writes
+  untrusted files to disk); GitHub's code search API instead of our own index (10 requests a minute,
+  at most 1,000 results per search, no semantic search and no control over ranking).
+
 ---
 
 ## Items still to build *(planned; choices are current plans)*
@@ -253,6 +273,9 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 | Item | Planned stack | Why / notes |
 |---|---|---|
 | Ranking evaluation | A small script + labelled query set; metrics such as MRR / precision@k | Measure before tuning: otherwise it's guessing. |
+| On-demand indexing | Redis-backed job queue, long-running Python worker (library TBD) | Lets users add any public repo. Needs limits on size and request rate. |
+| Keep it fresh | Content hashes per file, scheduled job | Re-embed only what changed and delete what is gone. |
+| Vector index | pgvector **HNSW** | Semantic search scans every chunk today: fine at 4k, slow at hundreds of thousands. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
 | CI for integration + e2e | GitHub Actions service containers; **Playwright** for e2e | Playwright drives a real browser and is the current standard (vs Cypress/Selenium). One e2e smoke test per UI, as per the project rules. |
 | Dockerfiles | Multi-stage Docker builds | Kubernetes only runs images. Bake the embedding model into the api image to avoid a 90 MB download at pod start. |
@@ -264,5 +287,5 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
   for that.
 - OpenSearch is the most expensive piece. Decide in-cluster vs managed before
   writing Terraform, because it drives cost and module design.
-- The README mentions a Redis job queue for ingestion. Nothing uses one; either
-  cut that line or build it.
+- The README mentions a Redis job queue for ingestion. Nothing uses one yet; on-demand
+  indexing (roadmap) will.

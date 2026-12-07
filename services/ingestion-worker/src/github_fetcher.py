@@ -1,12 +1,17 @@
-"""Fetches file trees and content from GitHub via the REST API.
+"""Fetches repo metadata, file listings and file content from GitHub.
 
 Design notes:
-  - Uses the Git Trees API (recursive=1) to list a repo's full file tree in
-    one call, rather than walking directories one request at a time — avoids
-    burning rate limit on large repos.
-  - Filtering (extension/path/size) happens here, against the tree metadata,
-    *before* any file content is downloaded — we never fetch a blob we're
-    going to discard.
+  - Content comes from the repo *archive* (`GET /repos/{o}/{n}/tarball`): one
+    request for the whole repo, however many files it has. Fetching files one
+    by one cost a request each, so 15 repos needed ~1000 requests and a token.
+  - The archive is downloaded to a temp file *before* it is read. Embedding a
+    large repo takes minutes, and reading straight from the socket would hold
+    the connection open (and half-consumed) all that time.
+  - Archive members are read in memory and never extracted, so a hostile path
+    such as `../../x` cannot write outside the temp file.
+  - `list_files` uses the Git Trees API and downloads no content; only
+    `--dry-run` needs it. Both paths share `_is_wanted`, so a dry run predicts
+    what a real run ingests.
   - Retries (via tenacity) only wrap transient failures (connection errors,
     5xx). A 403 rate-limit or 404 not-found is raised immediately as a
     distinct exception type so the pipeline can decide how to react, rather
@@ -14,10 +19,13 @@ Design notes:
 """
 from __future__ import annotations
 
-import base64
 import logging
-from collections.abc import Iterable
+import tarfile
+import tempfile
+import zlib
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from typing import IO
 
 import requests
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
@@ -27,6 +35,9 @@ from src.config import IngestionConfig, RepoSpec
 logger = logging.getLogger(__name__)
 
 GITHUB_API_BASE = "https://api.github.com"
+MAX_ARCHIVE_BYTES = 200 * 1024 * 1024  # compressed; zod, the largest in the corpus, is ~10 MB
+_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+_SYMLINK_MODE = "120000"  # git's file mode for symlinks
 
 
 class GitHubRateLimitError(Exception):
@@ -37,10 +48,20 @@ class GitHubNotFoundError(Exception):
     """Raised on a 404 — repo renamed/deleted/private, or bad path."""
 
 
+class GitHubArchiveError(Exception):
+    """Raised when a repo's archive is too large or unreadable. Affects that repo only."""
+
+
 @dataclass(frozen=True)
 class RepoFile:
     path: str
     size: int
+
+
+@dataclass(frozen=True)
+class FetchedFile:
+    path: str
+    text: str
 
 
 @dataclass(frozen=True)
@@ -84,6 +105,18 @@ def is_excluded(path: str, patterns: Iterable[str]) -> bool:
     return False
 
 
+def _is_wanted(path: str, size: int, config: IngestionConfig) -> bool:
+    """The include/exclude/size filters, shared by `list_files` and `iter_files`."""
+    if not any(path.endswith(ext) for ext in config.include_extensions):
+        return False
+    if is_excluded(path, config.exclude_path_fragments):
+        return False
+    if size > config.max_file_size_bytes:
+        logger.info("Skipping %s (%d bytes > max)", path, size)
+        return False
+    return True
+
+
 class _TransientError(Exception):
     """Internal marker for errors tenacity should retry (5xx, connection drops)."""
 
@@ -108,7 +141,14 @@ class GitHubRepoFetcher:
 
     @_retryable()
     def _get(self, url: str, **kwargs) -> requests.Response:
-        resp = self._session.get(url, timeout=15, **kwargs)
+        return self._request(url, timeout=15, **kwargs)
+
+    def _request(self, url: str, **kwargs) -> requests.Response:
+        """One GET, with failures mapped to our exception types. Callers add the retry."""
+        try:
+            resp = self._session.get(url, **kwargs)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            raise _TransientError(f"Network error for {url}: {exc}") from exc
         if resp.status_code in (403, 429):
             raise GitHubRateLimitError(
                 f"GitHub API rate-limited or forbidden for {url}: {resp.text[:200]}"
@@ -158,27 +198,57 @@ class GitHubRepoFetcher:
 
         files: list[RepoFile] = []
         for entry in tree:
-            if entry.get("type") != "blob":
+            # A symlink is a blob too. Skip it, as iter_files does: its target is already listed.
+            if entry.get("type") != "blob" or entry.get("mode") == _SYMLINK_MODE:
                 continue
             path = entry["path"]
             size = entry.get("size", 0)
-
-            if not any(path.endswith(ext) for ext in config.include_extensions):
-                continue
-            if is_excluded(path, config.exclude_path_fragments):
-                continue
-            if size > config.max_file_size_bytes:
-                logger.info("Skipping %s (%d bytes > max)", path, size)
-                continue
-
-            files.append(RepoFile(path=path, size=size))
+            if _is_wanted(path, size, config):
+                files.append(RepoFile(path=path, size=size))
 
         return files
 
-    def fetch_file_content(self, owner: str, name: str, path: str) -> str:
-        """Fetch and decode a single file's text content."""
-        resp = self._get(f"{GITHUB_API_BASE}/repos/{owner}/{name}/contents/{path}")
-        data = resp.json()
-        if data.get("encoding") != "base64":
-            raise ValueError(f"Unexpected encoding for {path}: {data.get('encoding')}")
-        return base64.b64decode(data["content"]).decode("utf-8", errors="replace")
+    @_retryable()
+    def _download_archive(self, owner: str, name: str, dest: IO[bytes]) -> None:
+        """Download the default branch's archive into `dest`. Safe to retry: starts over."""
+        dest.seek(0)
+        dest.truncate()
+        url = f"{GITHUB_API_BASE}/repos/{owner}/{name}/tarball"
+        # `timeout` is per socket read, not for the whole download.
+        with self._request(url, timeout=30, stream=True) as resp:
+            received = 0
+            try:
+                for block in resp.iter_content(_DOWNLOAD_CHUNK_BYTES):
+                    received += len(block)
+                    if received > MAX_ARCHIVE_BYTES:
+                        raise GitHubArchiveError(
+                            f"Archive of {owner}/{name} is over {MAX_ARCHIVE_BYTES} bytes"
+                        )
+                    dest.write(block)
+            except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError) as exc:
+                raise _TransientError(f"Download of {url} was cut off: {exc}") from exc
+        dest.seek(0)
+
+    def iter_files(self, repo: RepoSpec, config: IngestionConfig) -> Iterator[FetchedFile]:
+        """Yield the repo's files that pass the filters in `config`, with their text.
+
+        Costs one request. Lazy: the download starts on the first `next()`, and
+        only one file's text is held in memory at a time.
+        """
+        with tempfile.TemporaryFile() as archive:
+            self._download_archive(repo.owner, repo.name, archive)
+            try:
+                with tarfile.open(fileobj=archive, mode="r:*") as tar:
+                    for member in tar:
+                        if not member.isfile():  # directories, symlinks, submodules
+                            continue
+                        # Everything sits under one "<owner>-<name>-<sha>/" folder.
+                        path = member.name.partition("/")[2]
+                        if not _is_wanted(path, member.size, config):
+                            continue
+                        data = tar.extractfile(member).read()
+                        yield FetchedFile(path=path, text=data.decode("utf-8", errors="replace"))
+            except (tarfile.TarError, EOFError, OSError, zlib.error) as exc:
+                raise GitHubArchiveError(
+                    f"Unreadable archive for {repo.full_name}: {exc}"
+                ) from exc

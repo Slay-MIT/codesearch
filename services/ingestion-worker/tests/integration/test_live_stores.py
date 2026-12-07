@@ -16,7 +16,7 @@ import pytest
 
 from src.config import IngestionConfig, RepoSpec, ServiceConfig
 from src.embedder import EMBEDDING_DIM
-from src.github_fetcher import RepoFile, RepoMetadata
+from src.github_fetcher import FetchedFile, RepoMetadata
 from src.models import ChunkRecord
 from src.pipeline import IngestionPipeline
 
@@ -227,11 +227,9 @@ def test_full_pipeline_writes_to_both_live_stores(os_writer, pg_store, repo_name
         def get_repo_metadata(self, owner, name):
             return RepoMetadata(stars=321, pushed_at="2026-12-01T12:00:00Z")
 
-        def list_files(self, repo, config):
-            return [RepoFile("a.py", 10), RepoFile("docs/guide.md", 10)]
-
-        def fetch_file_content(self, owner, name, path):
-            return "\n".join(f"line {i} of {path}" for i in range(80))
+        def iter_files(self, repo, config):
+            for path in ("a.py", "docs/guide.md"):
+                yield FetchedFile(path, "\n".join(f"line {i} of {path}" for i in range(80)))
 
     config = IngestionConfig(
         repos=[RepoSpec(owner, name)],

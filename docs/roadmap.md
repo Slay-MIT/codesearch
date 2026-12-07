@@ -1,7 +1,8 @@
 # Build Roadmap
 
 Tracking progress so we can pick up cleanly across sessions.
-Suggested model per item: **S** = Sonnet (routine), **O** = Opus (design-heavy).
+Model per item: **S** = Sonnet (well-specified building, tests, docs), **O** = Opus (design decisions,
+hard debugging), **O then S** = Opus designs it, Sonnet builds it.
 Time estimates per item, the session-by-session plan and start-of-session checks: `docs/continue.md`.
 
 - [x] Repo scaffolding (directory layout, README, docker-compose skeleton, CI skeleton)
@@ -31,14 +32,27 @@ by typing queries into a real page instead of editing URLs. Merged steps are mar
 - [x] `services/ingestion-worker`: build a **multi-repo corpus** (10–20 varied repos: Python, TS, Go; popular + obscure + stale + fresh) **S**. *Learned:* the dev index is one repo, so popularity/recency add a constant and can't be tested, and its changelog dominates every query. Needs a `GITHUB_TOKEN` (no scopes). Measure embedding time on 2 repos first.
   - [x] Slice 1: `repos.yaml` is now 15 repos (5 Python, 2 JS, 3 TS, 5 Go) with varied stars/recency; exclude matching fixed (directory names match whole path segments, other patterns are filename suffixes, so `test/` no longer drops `latest/`); `--dry-run` reports files and GitHub requests per repo against the remaining quota. Measured: **983 files = 1013 requests**, so it needs a token (60/hour unauthenticated) and uses ~20% of 5000/hour. No caching needed at this size.
   - [x] Slice 2 (2026-12-07): real ingestion with a `GITHUB_TOKEN`: **15 repos, 981 files, 3914 chunks, 8.4 min**, exit 0, no errors (2 files skipped as empty). OpenSearch and pgvector hold the same 3914 chunks over the same 15 repos. Chunks per repo: zod 1403, click 472, httpx 299, structlog 282, class-validator 228, zerolog 220, cobra 205, express 194, requests 183, chi 179, class-transformer 100, mux 63, httprouter 38, p-limit 30, records 18. By language: ts 1374, md 983, py 804, go 551, js 145, tsx 57. **For the ranking evaluation:** zod is 36% of the corpus and markdown is 25%, so expect both to dominate results until tuned.
+- [x] `services/ingestion-worker`: **archive downloads** **S**. Each repo is fetched as one archive (`GET /repos/{o}/{n}/tarball`) instead of one request per file: **2 requests per repo, so the 15-repo corpus costs 30 instead of 1013 and no longer needs a `GITHUB_TOKEN`**. Verified without a token against the indexed corpus: 14 of 15 repos give identical chunks; zod gives 15 fewer because two symlinks (`README.md`, `CLAUDE.md`) are no longer indexed as duplicates of their targets. Those 15 stay in the dev index until it is rebuilt or pruning exists (see "Grow the corpus").
 - [ ] **CI bundle** **S**. One pass over `ci.yml`: api integration tests in CI (cache the ~90 MB model; Postgres service needs the schema fixture) + the e2e job for the UI.
-- [ ] Ranking evaluation + tuning **O** for the method, **S** to run. Small labelled query set on the multi-repo corpus; measure (MRR / precision@k) **before** changing anything. Open questions (`docs/ranking.md` § Known limitations): semantic is effectively under-weighted; are the popularity/recency priors helping; changelog dominance (path/doc-type prior?); stemming for prose vs leaving it to semantic. *Resume-ready milestone after this item.*
+- [ ] Ranking evaluation + tuning **O then S**. Rebuild the index from scratch first (the dev index holds 15 stale duplicate chunks) and keep the 15-repo corpus fixed throughout, so results are comparable. Small labelled query set; measure (MRR / precision@k) **before** changing anything. Open questions (`docs/ranking.md` § Known limitations): semantic is effectively under-weighted; are the popularity/recency priors helping; changelog dominance (path/doc-type prior?); stemming for prose vs leaving it to semantic. *Resume-ready milestone after this item.*
 - [ ] `apps/api`: Redis caching layer **S**. Key = query + filters + limit + weights version; short TTL; fail open if Redis is down.
+
+## Grow the corpus: index any public repo on demand
+
+(Added 2026-12-07. A fixed repo list is too small for a lasting product. Storage is not the limit:
+15 repos take 18 MB across both stores, so 1,000 similar repos would be roughly 1.2 GB before the
+vector index. Embedding time is: about 9 hours for 1,000 repos on a laptop CPU. Comes after the
+ranking evaluation, which needs a corpus that does not change, and before Docker/Terraform, because
+the queue and worker change what gets deployed.)
+
+- [ ] **On-demand indexing** **O then S**. A user enters `owner/repo`; the api queues a job in Redis, a long-running worker indexes it, and the UI shows its status until it is searchable. Design first: job states, retries, duplicate requests for the same repo, and abuse limits (requests per client, files and chunks per repo, *decompressed* archive size; today only the 200 MB download is capped).
+- [ ] **Keep it fresh** **S**. Scheduled re-index that embeds only changed files (compare content hashes) and deletes chunks of files that changed, shrank or disappeared, in both stores. Today nothing is ever deleted, so removed code stays searchable.
+- [ ] **Vector index** **S**. Add an HNSW index in pgvector; today every semantic query compares against every chunk. Measure latency and recall against the exact scan, including with language/repo filters (an approximate index can return too few rows when a filter is selective).
 
 ## Ship it
 
 - [ ] **Docker bundle** **S**. Dockerfiles for api, web and worker (bake the embedding model into the api image; size pod memory for it) + the `/ready` endpoint + the image-build CI job. *`/ready` is already built (PR #11): `GET /ready` checks the OpenSearch index, Postgres and warms the embedding model, 503 + per-check report on failure, Redis deliberately excluded. Point the pod readiness probe at it; `/health` stays the liveness probe.*
-- [ ] Decide OpenSearch hosting (in-cluster vs managed) and ingestion trigger (Kubernetes Job/CronJob vs manual CLI), and cut or build the Redis "job queue" the README mentions. Decide **before** Terraform; it drives cost and module design **O**
+- [ ] Decide OpenSearch hosting (in-cluster vs managed) and how the ingestion worker runs (always-on Deployment vs scaled from the queue length). Decide **before** Terraform; it drives cost and module design **O**
 - [ ] Terraform: networking + AKS + OpenSearch modules **O**. Validate with `terraform plan` before touching Azure.
 - [ ] **Deploy bundle**: deploy to Azure (start the free-credit clock only when Terraform plans cleanly), capture demo recording + screenshots, then `terraform destroy` the same day and document reproduction steps in the README **O** for debugging, **S** for docs
 - [ ] k6 load test, capture p50/p95 latency numbers for resume bullet **S** (measure cold and warm separately)

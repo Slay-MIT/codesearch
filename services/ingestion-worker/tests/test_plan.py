@@ -36,7 +36,7 @@ def make_config(*names):
     )
 
 
-def test_plan_counts_files_kilobytes_and_requests():
+def test_plan_counts_files_and_kilobytes_and_requests_do_not_grow_with_files():
     fetcher = FakeFetcher(
         {"a/x": [1024, 1024, 2048], "b/y": [512]},
         metadata={"a/x": RepoMetadata(stars=9, pushed_at="2026-12-01T00:00:00Z")},
@@ -45,10 +45,9 @@ def test_plan_counts_files_kilobytes_and_requests():
 
     x, y = plan.repos
     assert (x.repo, x.stars, x.files, x.kilobytes) == ("a/x", 9, 3, 4)
-    assert x.requests == 2 + 3  # repo info + tree + one per file
-    assert y.requests == 2 + 1
+    assert y.files == 1
     assert plan.files == 4
-    assert plan.requests_needed == 8
+    assert plan.requests_needed == 4  # repo info + archive, for each of 2 repos
 
 
 def test_plan_respects_only_repos_and_max_files_like_a_real_run():
@@ -71,29 +70,31 @@ def test_rate_limit_error_propagates():
         plan_ingestion(fetcher, make_config("a/x"))
 
 
-def _plan(files=100):
-    return IngestionPlan(repos=[RepoPlan("a/x", 5, "2026-12-01T00:00:00Z", files, 12)])
+def _plan(repos=1):
+    return IngestionPlan(
+        repos=[RepoPlan(f"a/x{i}", 5, "2026-12-01T00:00:00Z", 100, 12) for i in range(repos)]
+    )
 
 
 @pytest.mark.parametrize(
     ("remaining", "ok"),
-    [(102, True), (103, True), (101, False), (0, False)],  # needs 2 + 100 = 102
+    [(30, True), (31, True), (29, False), (0, False)],  # 15 repos x 2 = 30
 )
 def test_quota_sufficient_boundary(remaining, ok):
-    assert quota_sufficient(_plan(100), RateLimit(5000, remaining, 0)) is ok
+    assert quota_sufficient(_plan(15), RateLimit(60, remaining, 0)) is ok
 
 
 def test_report_says_ok_and_shows_each_repo():
-    report = format_report(_plan(100), RateLimit(5000, 4000, 1_800_000_000))
+    report = format_report(_plan(), RateLimit(5000, 4000, 1_800_000_000))
     assert "a/x" in report and "2026-12-01" in report
-    assert "total: 1 repos, 100 files -> 102 GitHub requests" in report
+    assert "total: 1 repos, 100 files -> 2 GitHub requests" in report
     assert "4000/5000 remaining" in report
     assert "verdict: OK" in report
 
 
 def test_report_says_how_short_the_quota_is_and_what_to_do():
-    report = format_report(_plan(100), RateLimit(60, 40, 1_800_000_000))
-    assert "NOT ENOUGH quota (short by 62)" in report
+    report = format_report(_plan(15), RateLimit(60, 10, 1_800_000_000))
+    assert "NOT ENOUGH quota (short by 20)" in report
     assert "GITHUB_TOKEN" in report
 
 

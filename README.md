@@ -71,7 +71,8 @@ In progress. Built: ingestion pipeline (15-repo corpus config, `--dry-run` quota
 lexical and semantic retrieval, rank fusion, `GET /search` (with graceful degradation),
 `GET /ready`, and the first slice of the web UI (search page with the "why it ranked
 here" breakdown), and a 15-repo corpus (3,914 chunks) indexed in both stores. Next: UI
-filters and a browser smoke test, ranking evaluation, then deployment. Checklist and build order: `docs/roadmap.md`; current details:
+filters and a browser smoke test, ranking evaluation, on-demand indexing of any public
+repo, then deployment. Checklist and build order: `docs/roadmap.md`; current details:
 `CLAUDE.md`.
 
 ## License

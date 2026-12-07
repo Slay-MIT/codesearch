@@ -157,7 +157,7 @@ def test_dry_run_returns_3_when_quota_is_too_small(config_file, monkeypatch, cap
     from src.plan import IngestionPlan, RepoPlan
 
     plan = IngestionPlan(repos=[RepoPlan("a/b", 5, "2026-12-01T00:00:00Z", 100, 30)])
-    _install_dry_run_fakes(monkeypatch, plan, RateLimit(60, 55, 0), {})
+    _install_dry_run_fakes(monkeypatch, plan, RateLimit(60, 1, 0), {})
 
     assert cli.main(["--config", str(config_file), "--dry-run"]) == 3
     assert "NOT ENOUGH" in capsys.readouterr().out

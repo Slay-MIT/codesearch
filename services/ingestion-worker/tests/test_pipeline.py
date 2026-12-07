@@ -1,7 +1,13 @@
 import pytest
 
 from src.config import IngestionConfig, RepoSpec
-from src.github_fetcher import GitHubNotFoundError, GitHubRateLimitError, RepoFile, RepoMetadata
+from src.github_fetcher import (
+    FetchedFile,
+    GitHubArchiveError,
+    GitHubNotFoundError,
+    GitHubRateLimitError,
+    RepoMetadata,
+)
 from src.pipeline import IngestionPipeline
 
 
@@ -19,16 +25,12 @@ class FakeFetcher:
             raise self.list_errors[full]
         return self.metadata.get(full, RepoMetadata())
 
-    def list_files(self, repo, config):
-        if repo.full_name in self.list_errors:
-            raise self.list_errors[repo.full_name]
-        return [RepoFile(p, 1) for p in self.files_by_repo[repo.full_name]]
-
-    def fetch_file_content(self, owner, name, path):
-        key = f"{owner}/{name}/{path}"
-        if key in self.fetch_errors:
-            raise self.fetch_errors[key]
-        return self.contents[key]
+    def iter_files(self, repo, config):
+        for path in self.files_by_repo[repo.full_name]:
+            key = f"{repo.full_name}/{path}"
+            if key in self.fetch_errors:
+                raise self.fetch_errors[key]
+            yield FetchedFile(path, self.contents[key])
 
 
 class FakeEmbedder:
@@ -130,16 +132,16 @@ def test_empty_files_are_skipped_not_written():
     assert lex.batches == [] and vec.batches == [] and emb.calls == []
 
 
-def test_missing_file_is_skipped_and_run_continues():
+def test_bad_archive_fails_only_that_repo():
     fetcher = FakeFetcher(
-        {"a/b": ["gone.py", "ok.py"]},
-        {"a/b/ok.py": "x = 1"},
-        fetch_errors={"a/b/gone.py": GitHubNotFoundError("404")},
+        {"a/b": ["x.py"], "c/d": ["ok.py"]},
+        {"c/d/ok.py": "x = 1"},
+        fetch_errors={"a/b/x.py": GitHubArchiveError("truncated")},
     )
     pipe, *_ = build(fetcher)
-    stats = pipe.run(make_config("a/b"))
-    assert stats.files_skipped == 1
-    assert stats.files_processed == 1
+    stats = pipe.run(make_config("a/b", "c/d"))
+    assert stats.repos_failed == ["a/b"]
+    assert stats.repos_processed == 1
     assert stats.chunks_written == 1
 
 
