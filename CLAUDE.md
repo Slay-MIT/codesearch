@@ -28,8 +28,10 @@ remaining steps with model + time for each, session plan).
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited (or, with
   `--dry-run`, quota too small)
 - `config/repos.yaml` — 15 repos (Python/JS/TS/Go; popular, obscure, stale,
-  fresh). **Corpus not ingested yet**: the stores still hold only the dev repo.
-  It needs 1013 GitHub requests, so run with `GITHUB_TOKEN` set (roadmap slice 2).
+  fresh). **Ingested 2026-12-07**: both stores hold the same 3914 chunks over all
+  15 repos (8.4 min; zod alone is 36%, markdown 25%: expect them to dominate until
+  ranking is tuned). Re-running needs `GITHUB_TOKEN` (1013 requests; a token with no
+  scopes is enough), and is idempotent.
 
 `apps/api` (NestJS 11) — 166 unit + 24 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
@@ -53,7 +55,7 @@ only). `src/lib/` = response validation, error mapping, badge math, formatting;
 `src/components/` = result card, "why it ranked here" bars, degraded/error notices.
 This is slice 1 of the web UI bundle; filters, boot warm-up and Playwright are slice 2.
 
-**Not yet built:** Redis cache; multi-repo corpus ingestion; ranking evaluation;
+**Not yet built:** Redis cache; ranking evaluation;
 web filters + Playwright; Terraform. api integration specs are not yet run in CI
 (roadmap item).
 

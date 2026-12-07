@@ -225,13 +225,33 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 - **New dependencies:** `next`, `react`, `react-dom`, `tailwindcss`, `@tailwindcss/postcss` plus the
   same lint/test toolchain as the api.
 
+## Item: Multi-repo corpus *(built)*: existing Python CLI + `GITHUB_TOKEN`
+- **What:** 15 repos (5 Python, 2 JS, 3 TS, 5 Go) chosen from GitHub metadata so stars and push
+  dates vary (see the `repos.yaml` header): popular and fresh, mid-size, obscure, and stale.
+  The index used to hold one repo, so popularity and recency added a constant and could not be tested.
+- **Measured before running (`--dry-run`):** 983 files = 1013 GitHub requests (2 per repo to list,
+  1 per file to fetch). Unauthenticated GitHub allows 60/hour, so a token (5000/hour) is required;
+  one run used about 20% of it.
+- **Measured running it:** 15 repos, 981 files, **3914 chunks in 8.4 minutes** (the two-repo timing
+  run predicted about 15, so it overestimated). Both stores hold the same 3914 chunks. The token
+  was passed to the process as an environment variable only: never written to a file or the log.
+- **Why no caching or tarball download:** one run fits in one hour's quota, and re-ingestion is
+  idempotent (deterministic chunk ids), so a failed run is simply repeated. The upgrade path if the
+  corpus grows is `GET /repos/{o}/{n}/tarball`: one request per repo instead of one per file.
+- **Exclude matching:** directory patterns (`test/`) match whole path segments and other patterns
+  (`_test.go`) are filename suffixes, because the earlier substring match also dropped `latest/`
+  and `pytest/`.
+- **What the corpus shows (input for ranking evaluation):** zod is 36% of all chunks and markdown
+  is 25%, so a few sources can dominate results unless ranking accounts for it.
+- **Alternatives:** a bigger corpus (slower ingestion, no new information for evaluating ranking),
+  or whole popular repos like fastapi/next.js (docs and examples would swamp everything).
+
 ---
 
 ## Items still to build *(planned; choices are current plans)*
 
 | Item | Planned stack | Why / notes |
 |---|---|---|
-| Multi-repo corpus *(slice 1 built; the real ingestion run is slice 2)* | Existing Python CLI + a `GITHUB_TOKEN` | Ranking can't be judged on one repo. 15 repos, chosen from GitHub metadata so stars and push dates vary (see the `repos.yaml` header). **Measured with `--dry-run`:** 983 files = 1013 requests (2 per repo to list, 1 per file to fetch). Unauthenticated GitHub allows 60/hour, so a token (5000/hour) is required and one run uses about 20% of it. **Why no caching or tarball download yet:** at this size one run fits in one hour's quota, and re-ingestion is idempotent (deterministic chunk ids), so a failed run can simply be repeated. The upgrade path if the corpus grows is `GET /repos/{o}/{n}/tarball`: one request per repo instead of one per file. **Exclude matching:** directory patterns (`test/`) match whole path segments and other patterns (`_test.go`) are filename suffixes, because the earlier substring match also dropped `latest/` and `pytest/`. |
 | Ranking evaluation | A small script + labelled query set; metrics such as MRR / precision@k | Measure before tuning: otherwise it's guessing. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
 | CI for integration + e2e | GitHub Actions service containers; **Playwright** for e2e | Playwright drives a real browser and is the current standard (vs Cypress/Selenium). One e2e smoke test per UI, as per the project rules. |
