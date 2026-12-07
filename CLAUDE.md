@@ -15,15 +15,21 @@ How to run/try everything by hand: `docs/try-it.md`.
 **Starting a new session? Read `docs/continue.md` first** (state, setup checks,
 remaining steps with model + time for each, session plan).
 
-`services/ingestion-worker` (Python) — 67 unit + 11 integration tests passing:
+`services/ingestion-worker` (Python) — 102 unit + 11 integration tests passing:
 - `config.py`, `chunker.py`, `github_fetcher.py` (also `get_repo_metadata`:
-  stars + `pushed_at`, cached with the default-branch call), `models.py`
+  stars + `pushed_at`, cached with the default-branch call; `get_rate_limit`;
+  `is_excluded` for path filtering), `plan.py` (`--dry-run`: files + GitHub
+  request cost vs remaining quota, no stores needed), `models.py`
   (`ChunkRecord` incl. `stars`/`pushed_at`, deterministic `chunk_id`),
   `embedder.py`, `opensearch_writer.py` (code-aware analyzer),
   `vector_store.py` (pgvector upsert)
 - `pipeline.py` — fetch→chunk→embed→write both stores; collaborators injected
-- `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N]`;
-  exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited
+- `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N] [--dry-run]`;
+  exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited (or, with
+  `--dry-run`, quota too small)
+- `config/repos.yaml` — 15 repos (Python/JS/TS/Go; popular, obscure, stale,
+  fresh). **Corpus not ingested yet**: the stores still hold only the dev repo.
+  It needs 1013 GitHub requests, so run with `GITHUB_TOKEN` set (roadmap slice 2).
 
 `apps/api` (NestJS 11) — 151 unit + 19 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
@@ -70,6 +76,10 @@ pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/healt
 - Requirements layering: `requirements-test.txt` (unit, lean) ⊂
   `requirements-integration.txt` (+ DB clients) ⊂ `requirements-dev.txt`
   (+ torch). Only add what current tests actually need.
+- `exclude_path_fragments` in `repos.yaml`: a pattern ending in `/` is a directory
+  name matched as a whole path segment (`test/` skips `pkg/test/x.py`, not
+  `latest/x.py`); any other pattern is a filename suffix (`_test.go`). Never revert to
+  substring matching, and test a new pattern against real paths before trusting it.
 - Chunk IDs are deterministic (hash of repo+path+line-range, not content) so
   re-ingestion is idempotent. Don't change `ChunkRecord.chunk_id` without
   updating both writers.

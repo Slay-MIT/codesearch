@@ -1,33 +1,36 @@
 # Curated repos to index for the CodeSearch demo.
-# Kept deliberately small (~15 repos) so ingestion is fast and reproducible
-# by anyone cloning the project. Extend this list freely once the pipeline
-# is proven to work end-to-end.
+#
+# 15 repos across Python, JavaScript, TypeScript and Go, chosen so the ranking
+# signals actually vary (stars and pushed_at as of 2026-12-07, from the GitHub API):
+#   popular + fresh : requests (55k, days ago), express (70k), chi (23k, today)
+#   mid-size        : click, httpx, structlog, zod, cobra, zerolog
+#   obscure / tiny  : p-limit (3k stars, 59 KB), records (7k, 201 KB)
+#   stale           : gorilla/mux (last push 2024-08), httprouter (2024-07),
+#                     class-validator (2026-03), class-transformer (2026-05)
+# Repos with huge docs/example trees (fastapi, next.js, redux) are left out on
+# purpose: they would dominate the index and make ingestion take hours.
+# Check the cost before a real run:  python -m src.cli --dry-run
 
 repos:
-  - owner: tiangolo
-    name: fastapi
-    languages: [py]
-  - owner: psf
-    name: requests
-    languages: [py]
-  - owner: pallets
-    name: flask
-    languages: [py]
-  - owner: expressjs
-    name: express
-    languages: [js]
-  - owner: nestjs
-    name: nest
-    languages: [ts]
-  - owner: vercel
-    name: next.js
-    languages: [ts, js]
-  - owner: redis
-    name: redis
-    languages: [c]
-  - owner: opensearch-project
-    name: OpenSearch
-    languages: [java]
+  # Python
+  - {owner: psf, name: requests, languages: [py]}
+  - {owner: pallets, name: click, languages: [py]}
+  - {owner: encode, name: httpx, languages: [py]}
+  - {owner: hynek, name: structlog, languages: [py]}
+  - {owner: kennethreitz, name: records, languages: [py]}
+  # JavaScript
+  - {owner: expressjs, name: express, languages: [js]}
+  - {owner: sindresorhus, name: p-limit, languages: [js]}
+  # TypeScript
+  - {owner: colinhacks, name: zod, languages: [ts]}
+  - {owner: typestack, name: class-validator, languages: [ts]}
+  - {owner: typestack, name: class-transformer, languages: [ts]}
+  # Go
+  - {owner: spf13, name: cobra, languages: [go]}
+  - {owner: go-chi, name: chi, languages: [go]}
+  - {owner: gorilla, name: mux, languages: [go]}
+  - {owner: julienschmidt, name: httprouter, languages: [go]}
+  - {owner: rs, name: zerolog, languages: [go]}
 
 # File extensions to include when walking a repo tree.
 include_extensions:
@@ -41,7 +44,10 @@ include_extensions:
   - .c
   - .cpp
 
-# Paths to skip entirely (vendored deps, build output, etc.)
+# Paths to skip entirely (vendored deps, build output, tests, generated files).
+# A pattern ending in "/" is a directory name matched as a whole path segment
+# ("test/" skips test/x.py and pkg/test/x.py, but not latest/x.py).
+# Any other pattern is a filename suffix ("_test.go" skips pkg/a_test.go).
 exclude_path_fragments:
   - node_modules/
   - vendor/
@@ -51,6 +57,13 @@ exclude_path_fragments:
   - .github/   # issue templates / policies: boilerplate, not what people search for
   - test/
   - tests/
+  - __tests__/
+  - testdata/
   - __pycache__/
+  - _test.go
+  - .test.ts
+  - .spec.ts
+  - .d.ts
+  - .min.js
 
 max_file_size_bytes: 200000
