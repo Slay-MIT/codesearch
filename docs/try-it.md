@@ -98,6 +98,28 @@ Things worth trying, and what they teach:
   paraphrases with no shared words, but on psf/requests it loves `HISTORY.md` (changelog prose
   talks about everything). Neither side alone is good, which is the case for fusion.
 
+## Open the web UI
+
+With the api running as above (port 3001), in a second terminal:
+
+```powershell
+cd D:\Coding\Projects\codesearch
+pnpm --filter web dev               # http://localhost:3000 ; Ctrl+C to stop
+```
+
+Type a query and press Enter. What to look at:
+- The URL becomes `/?q=your+query`: every search is a shareable link, and Back works.
+- Each result shows its repo and file (a link to the exact lines on GitHub), the fused
+  `score`, stars, how long ago the repo was pushed, and which retrievers matched it.
+- **The four bars are the point of the project:** keyword, meaning, popularity, recency, each
+  sized by its share of the final score, biggest first. Hover a bar for the raw BM25 / cosine value.
+- Search `RateLimiter` (an exact identifier) and then `how do I retry failed requests` (a concept):
+  watch the keyword bar dominate the first and the meaning bar the second.
+- Stop the api and search again: you get a clear "Search is unavailable" notice, not a crash.
+  If only one store is down you get the other side's results plus a yellow "Partial results" banner.
+- The web app finds the api at `API_URL` (default `http://localhost:3001`):
+  `$env:API_URL="http://localhost:3011"; pnpm --filter web dev` to point it elsewhere.
+
 ## Look at the data directly
 
 - OpenSearch: <http://localhost:9200/code_chunks/_count> and

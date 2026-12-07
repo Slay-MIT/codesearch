@@ -28,8 +28,10 @@ remaining steps with model + time for each, session plan).
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited (or, with
   `--dry-run`, quota too small)
 - `config/repos.yaml` — 15 repos (Python/JS/TS/Go; popular, obscure, stale,
-  fresh). **Corpus not ingested yet**: the stores still hold only the dev repo.
-  It needs 1013 GitHub requests, so run with `GITHUB_TOKEN` set (roadmap slice 2).
+  fresh). **Ingested 2026-12-07**: both stores hold the same 3914 chunks over all
+  15 repos (8.4 min; zod alone is 36%, markdown 25%: expect them to dominate until
+  ranking is tuned). Re-running needs `GITHUB_TOKEN` (1013 requests; a token with no
+  scopes is enough), and is idempotent.
 
 `apps/api` (NestJS 11) — 166 unit + 24 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
@@ -46,9 +48,16 @@ chunkId, 4 normalised signals, weighted sum, per-result breakdown;
 retrievers in parallel via `allSettled`, `fuse`, `degraded` flag if one side is
 down, 502 only if both are).
 
-**Not yet built:** Redis cache; multi-repo corpus; ranking evaluation;
-`apps/web`; Terraform; Playwright e2e. api integration specs are not yet run in
-CI (roadmap item).
+`apps/web` (Next 16, React 19, Tailwind 4) — 47 unit tests passing (Jest, pure
+logic only): server-rendered search page at `/` (`?q=`) that calls the api's
+`GET /search` during rendering via `API_URL` (default `http://localhost:3001`; server-side
+only). `src/lib/` = response validation, error mapping, badge math, formatting;
+`src/components/` = result card, "why it ranked here" bars, degraded/error notices.
+This is slice 1 of the web UI bundle; filters, boot warm-up and Playwright are slice 2.
+
+**Not yet built:** Redis cache; ranking evaluation;
+web filters + Playwright; Terraform. api integration specs are not yet run in CI
+(roadmap item).
 
 ## Local dev commands
 
@@ -69,6 +78,11 @@ pnpm install --frozen-lockfile
 pnpm lint; pnpm typecheck; pnpm test
 $env:RUN_INTEGRATION="1"; pnpm test   # + live OpenSearch/pgvector + real model parity (~90 MB download once)
 pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/health
+
+# web (needs the api running; API_URL overrides its address)
+pnpm --filter api dev      # terminal 1: localhost:3001
+pnpm --filter web dev      # terminal 2: localhost:3000
+pnpm --filter web build; pnpm --filter web start   # production build on :3000
 ```
 
 ## Rules specific to this project
@@ -117,6 +131,11 @@ pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/healt
   regenerate the fixture (command in that test's docstring) after any mapping change.
 - The api never re-analyses queries: OpenSearch applies the field's
   `search_analyzer`. Don't add client-side tokenising or lowercasing.
+- `apps/web`: pages stay server components that call the api with `API_URL`
+  (server-side). Don't add a `NEXT_PUBLIC_` api URL or client-side fetching without a
+  reason: it brings CORS back and exposes the api address. Validate the api's JSON
+  (`parseSearchResponse`), never cast it. Next 16 needs Node >= 20.9; TypeScript stays at 5.9
+  like the api. `next-env.d.ts` and `.next/` are generated and git-ignored.
 - Known limitation: no stemming (`request` ≠ `requests`); tracked in the roadmap.
 - Ranking (`src/ranking/`) stays pure: no I/O, and time is passed in as `now`.
   Any change to a normaliser or weight must update `docs/ranking.md`, and must
