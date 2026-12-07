@@ -12,6 +12,8 @@ items complete). Why decisions were made: `docs/session-handoff.md`.
 ## Current status (update this section as you go)
 
 How to run/try everything by hand: `docs/try-it.md`.
+**Starting a new session? Read `docs/continue.md` first** (state, setup checks,
+remaining steps with model + time for each, session plan).
 
 `services/ingestion-worker` (Python) — 102 unit + 11 integration tests passing:
 - `config.py`, `chunker.py`, `github_fetcher.py` (also `get_repo_metadata`:
