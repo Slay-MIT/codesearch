@@ -5,6 +5,8 @@ import request from "supertest";
 import { AppModule } from "../src/app.module";
 import {
   EmbeddingError,
+  FACET_SOURCE,
+  FacetsError,
   LEXICAL_RETRIEVER,
   LexicalHit,
   LexicalSearchError,
@@ -167,5 +169,37 @@ describe("search debug endpoints", () => {
       semantic.mockRejectedValue(new RangeError("expected 384-dim vector"));
       await request(app.getHttpServer()).get("/search/semantic").query({ q: "x" }).expect(500);
     });
+  });
+});
+
+/** GET /search/facets: the values the UI offers in its language/repo dropdowns. */
+describe("GET /search/facets", () => {
+  let app: INestApplication;
+  const facets = jest.fn();
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(FACET_SOURCE)
+      .useValue({ facets })
+      .compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+  });
+  afterAll(async () => app.close());
+  beforeEach(() => facets.mockReset());
+
+  it("returns the languages and repos in the index", async () => {
+    const body = {
+      languages: [{ value: "ts", count: 3 }],
+      repos: [{ value: "colinhacks/zod", count: 3 }],
+    };
+    facets.mockResolvedValue(body);
+    const res = await request(app.getHttpServer()).get("/search/facets").expect(200);
+    expect(res.body).toEqual(body);
+  });
+
+  it("maps a store failure to 502, not 500", async () => {
+    facets.mockRejectedValue(new FacetsError("OpenSearch unreachable"));
+    await request(app.getHttpServer()).get("/search/facets").expect(502);
   });
 });

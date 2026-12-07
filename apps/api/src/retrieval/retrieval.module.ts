@@ -1,10 +1,17 @@
 import { Inject, Module, OnModuleDestroy } from "@nestjs/common";
 import { Pool } from "pg";
 import { APP_CONFIG, AppConfig } from "../config/app-config";
+import { OpenSearchFacetSource } from "./opensearch-facets";
 import { OpenSearchLexicalRetriever } from "./opensearch-lexical.retriever";
 import { PgvectorSemanticRetriever } from "./pgvector-semantic.retriever";
 import { TransformersQueryEmbedder } from "./transformers-query-embedder";
-import { LEXICAL_RETRIEVER, QUERY_EMBEDDER, QueryEmbedder, SEMANTIC_RETRIEVER } from "./types";
+import {
+  FACET_SOURCE,
+  LEXICAL_RETRIEVER,
+  QUERY_EMBEDDER,
+  QueryEmbedder,
+  SEMANTIC_RETRIEVER,
+} from "./types";
 
 export const PG_POOL = Symbol("PG_POOL");
 const DB_TIMEOUT_MS = 5000;
@@ -16,6 +23,11 @@ const DB_TIMEOUT_MS = 5000;
       inject: [APP_CONFIG],
       useFactory: (cfg: AppConfig) =>
         new OpenSearchLexicalRetriever(cfg.opensearchHost, cfg.opensearchIndex),
+    },
+    {
+      provide: FACET_SOURCE,
+      inject: [APP_CONFIG],
+      useFactory: (cfg: AppConfig) => new OpenSearchFacetSource(cfg.opensearchHost, cfg.opensearchIndex),
     },
     {
       // Connects lazily on first query, so booting never needs Postgres up.
@@ -37,7 +49,7 @@ const DB_TIMEOUT_MS = 5000;
       useFactory: (pool: Pool, embedder: QueryEmbedder) => new PgvectorSemanticRetriever(pool, embedder),
     },
   ],
-  exports: [LEXICAL_RETRIEVER, SEMANTIC_RETRIEVER, QUERY_EMBEDDER, PG_POOL],
+  exports: [LEXICAL_RETRIEVER, SEMANTIC_RETRIEVER, QUERY_EMBEDDER, FACET_SOURCE, PG_POOL],
 })
 export class RetrievalModule implements OnModuleDestroy {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}

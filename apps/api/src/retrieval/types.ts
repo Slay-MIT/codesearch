@@ -44,6 +44,23 @@ export interface SemanticRetriever {
   search(query: string, filters: SearchFilters, limit: number): Promise<SemanticHit[]>;
 }
 
+/** One selectable filter value and how many chunks carry it. */
+export interface FacetValue {
+  value: string;
+  count: number;
+}
+
+/** What the UI can filter on: the values actually present in the index, most common first. */
+export interface Facets {
+  languages: FacetValue[];
+  repos: FacetValue[];
+}
+
+/** Port: which filter values exist. Keeps the UI's dropdowns in step with the index. */
+export interface FacetSource {
+  facets(): Promise<Facets>;
+}
+
 /** Port: query text -> unit-length vector in the same space the chunks were embedded in. */
 export interface QueryEmbedder {
   embed(text: string): Promise<number[]>;
@@ -52,9 +69,11 @@ export interface QueryEmbedder {
 export const LEXICAL_RETRIEVER = Symbol("LEXICAL_RETRIEVER");
 export const SEMANTIC_RETRIEVER = Symbol("SEMANTIC_RETRIEVER");
 export const QUERY_EMBEDDER = Symbol("QUERY_EMBEDDER");
+export const FACET_SOURCE = Symbol("FACET_SOURCE");
 
 /** A retrieval dependency (store or model) failed: the API maps this to 502, not 500. */
 export class RetrievalError extends Error {}
 export class LexicalSearchError extends RetrievalError {}
 export class SemanticSearchError extends RetrievalError {}
 export class EmbeddingError extends RetrievalError {}
+export class FacetsError extends RetrievalError {}
