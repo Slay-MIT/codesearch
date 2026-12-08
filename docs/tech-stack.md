@@ -291,6 +291,22 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
   untrusted files to disk); GitHub's code search API instead of our own index (10 requests a minute,
   at most 1,000 results per search, no semantic search and no control over ranking).
 
+## Item: CI for integration + e2e *(built)*: GitHub Actions service containers + Playwright
+- **api integration job:** OpenSearch and `pgvector/pgvector:pg16` start as service containers; the api's
+  `*.integration-spec.ts` files run with `RUN_INTEGRATION=1`. The same step in `unit-tests` skips them
+  (flag unset), which keeps that job fast. In CI the api now runs 200 tests, not 175. It is a separate job
+  from the worker's integration job so the two run in parallel and one failure does not hide the other.
+- **Model cache:** transformers.js stores the model inside its own package folder, so that folder is what
+  gets cached. The key hashes the file that names the model and `apps/api/package.json` (which pins the
+  library), so changing either one gets a fresh download. Checked: first run missed, a re-run restored it.
+- **e2e job:** Playwright builds and starts the production web app and the fake api itself, so the job
+  needs no services. The browser is cached by Playwright version. The OS libraries Chromium needs are *not*
+  in that cache, so `install --with-deps` still runs every time; on a hit it skips only the download.
+- **On failure:** CI writes an HTML report; the job uploads it with the traces for 7 days.
+- **Alternatives:** adding the api's tests to the existing worker integration job (saves starting the
+  containers twice, but couples two suites and serialises them); running Docker Compose inside CI (slower
+  and duplicates what service containers already do).
+
 ---
 
 ## Items still to build *(planned; choices are current plans)*
@@ -302,7 +318,6 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 | Keep it fresh | Content hashes per file, scheduled job | Re-embed only what changed and delete what is gone. |
 | Vector index | pgvector **HNSW** | Semantic search scans every chunk today: fine at 4k, slow at hundreds of thousands. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
-| CI for integration + e2e | GitHub Actions service containers; the existing **Playwright** test (`pnpm --filter web e2e`) | The test is written and passes locally; CI only needs the browser installed (cache it) and the report uploaded on failure. |
 | Dockerfiles | Multi-stage Docker builds | Kubernetes only runs images. Bake the embedding model into the api image to avoid a 90 MB download at pod start. |
 | Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code; mirrors the production cloud-platform work on your CV. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |
 | Load test | **k6** | Scriptable in JavaScript; gives p50/p95 numbers for a resume bullet. Measure cold vs warm separately. |

@@ -61,9 +61,12 @@ badge math, formatting, filters, facets; `src/components/` = form with filters, 
 "why it ranked here" bars, degraded/error notices. `e2e/` = the Playwright test and a fake api.
 The web UI bundle is done.
 
-**Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache; ranking evaluation;
-the Playwright job in CI; Terraform. api integration specs are not yet run in CI
-(roadmap item).
+CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
+integration tests, **api integration tests** (all 200 api tests, real OpenSearch + pgvector, model
+cached), **Playwright e2e** (browser cached, report uploaded on failure), and Gitleaks + CodeQL.
+
+**Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache; ranking
+evaluation; Docker images; Terraform.
 
 ## Local dev commands
 
