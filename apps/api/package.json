@@ -7,16 +7,19 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "dev": "ts-node-dev --respawn --transpile-only src/main.ts",
-    "lint": "eslint src test",
+    "lint": "eslint src test eval",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "eval": "ts-node eval/report.ts",
+    "eval:capture": "ts-node eval/capture.ts"
   },
   "jest": {
     "preset": "ts-jest",
     "testEnvironment": "node",
     "roots": [
       "<rootDir>/src",
-      "<rootDir>/test"
+      "<rootDir>/test",
+      "<rootDir>/eval"
     ],
     "testRegex": ".*\\.(spec|e2e-spec|integration-spec)\\.ts$"
   },
