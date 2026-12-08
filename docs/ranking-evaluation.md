@@ -25,7 +25,7 @@ live stores + model ──┘   (needs Docker)     (frozen)       (offline)
    identical to the live `SearchService` for all 68 queries.
 
 **Why freeze the hits:** every variant is scored on exactly the same input, and CI can check quality
-without stores or a model. `baseline.spec.ts` fails the unit job if the dev score drops below 0.52.
+without stores or a model. `baseline.spec.ts` fails the unit job if the dev score drops below 0.54.
 The limit: it only covers changes to *fusion*. Changing what a retriever returns (analyzer, query
 shape, chunking, embedding model) needs a new capture.
 
@@ -47,28 +47,28 @@ with a 95% interval (paired bootstrap over the queries). **If it contains 0, the
 
 | Ranking | nDCG@10 | MRR@10 | identifier | howto | paraphrase |
 |---|---|---|---|---|---|
-| **production** | **0.527** | **0.540** | 0.601 | 0.567 | **0.413** |
-| lexical only | 0.507 | 0.464 | **0.627** | **0.625** | 0.269 |
-| semantic only | 0.375 | 0.382 | 0.397 | 0.442 | 0.286 |
-| production without popularity/recency | 0.526 | 0.520 | 0.601 | 0.567 | 0.409 |
+| **production** | **0.546** | **0.620** | 0.616 | 0.579 | **0.444** |
+| lexical only | 0.527 | 0.534 | **0.656** | **0.634** | 0.291 |
+| semantic only | 0.379 | 0.409 | 0.388 | 0.454 | 0.296 |
+| production without popularity/recency | 0.546 | 0.600 | 0.616 | 0.580 | 0.441 |
 
 The type columns are nDCG@10. The held-out test split has not been scored.
 
 What it says:
 
-1. **Fusion is not yet clearly better than keyword search**: +0.020, interval [−0.063, +0.097]. It
+1. **Fusion is not yet clearly better than keyword search**: +0.019, interval [−0.066, +0.097]. It
    looks better on paraphrases and slightly worse on the other two types.
 2. **Good semantic hits get buried.** For "add a timestamp to log entries" semantic has the answer at
    #1 and fusion puts it at #28. This is the under-weighting described in `docs/ranking.md`.
-3. **Pages that mention a name outrank the file that defines it.** For 7 of 12 identifier queries the
-   definition is at rank 5 to 21 in the keyword results.
+3. **Pages that mention a name outrank the file that defines it.** For 6 of 12 identifier queries the
+   definition is at rank 5 to 9 in the keyword results.
 4. **Popularity and recency change almost nothing** (−0.001 without them, interval [−0.007, +0.005]).
    These labels do not reward picking the better-known repo, so this is not evidence against them.
 5. **Changelogs and zod do not dominate.** Changelogs are 4% of first-page results, and zod is 11%
    (it is 36% of the corpus). The worry came from the one-repo index.
 6. **A similarity cut-off alone cannot detect "no answer".** The best cosine is 0.287 to 0.688 for real
    queries and 0.197 to 0.393 for hopeless ones, so the ranges overlap.
-7. **Ceiling:** 90.7% of targets are retrieved by at least one side. The rest needs better retrieval.
+7. **Ceiling:** 89.8% of targets are retrieved by at least one side. The rest needs better retrieval.
 
 ## Tuning plan (decided before trying anything)
 
@@ -95,11 +95,18 @@ After adopting one, raise `MIN_NDCG`, update the table above and `docs/ranking.m
 ## Known weaknesses
 
 - **Small:** 36 dev queries only detect large differences (roughly 0.08 or more).
-- **One judge:** Claude wrote the queries and labels, and no second person has checked them.
-  Correcting labels moved production from 0.498 to 0.527, so treat differences under 0.03 as noise.
+- **No human judge yet:** Claude wrote the queries and labels, and ChatGPT reviewed the labels on
+  2026-12-08 without seeing which queries our engine gets right or wrong. Each proposed change was checked
+  against the source before re-scoring. Most were accepted (mainly grade 1 to 2, plus answers in other repos).
+  Two were rejected: cobra guide sections that only link to the real page stay grade 1. Express got a
+  worked example as its grade-2 answer instead of `app.use` internals. Two AI models can share blind spots.
+- **Label noise:** the review moved production from 0.527 to 0.546 and keyword search from 0.507 to 0.527,
+  and the first round of corrections had moved production by 0.03. Treat differences under 0.03 as noise.
+- **Easy no-answer queries:** a text scan of the corpus found nothing that answers them, but most are far
+  off-topic. Plausible developer questions these repos do not cover would be a harder test.
 - **Slight tilt towards production:** targets were first chosen by searching the source. Then the top 5
   of *both* retrievers were reviewed with rank and source hidden to find missed answers. A few more were
-  added after looking at production's worst queries. Labels have been frozen since.
+  added after looking at production's worst queries. The later review (above) did not use our results. Labels are frozen for the tuning slice.
 - **Unlabelled means wrong:** a good result nobody labelled scores 0.
 - **Changelogs are never an answer** by convention, even when they mention the topic.
 
