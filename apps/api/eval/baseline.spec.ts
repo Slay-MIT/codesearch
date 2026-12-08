@@ -3,11 +3,11 @@ import { hits, loadPool } from "./pool";
 import { NO_ANSWER_QUERIES, QUERIES } from "./queries";
 
 /**
- * Just under the measured dev score (0.527 on 2026-12-08). The pool is frozen, so this only
+ * Just under the measured dev score (0.546 on 2026-12-08). The pool is frozen, so this only
  * moves when fusion changes. Raise it when tuning improves the score; lowering it means
  * accepting worse results, so say why in docs/ranking-evaluation.md.
  */
-const MIN_NDCG = 0.52;
+const MIN_NDCG = 0.54;
 
 const pool = loadPool();
 

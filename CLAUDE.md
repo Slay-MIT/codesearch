@@ -53,7 +53,7 @@ chunkId, 4 normalised signals, weighted sum, per-result breakdown;
 retrievers in parallel via `allSettled`, `fuse`, `degraded` flag if one side is
 down, 502 only if both are). `eval/` measures ranking quality offline: labelled queries, a frozen
 capture of both retrievers' hits (`candidates.json`), and a floor in the unit tests. Baseline nDCG@10
-0.527 on dev (`docs/ranking-evaluation.md`); the tuning itself is not done.
+0.546 on dev (`docs/ranking-evaluation.md`); the tuning itself is not done.
 
 `apps/web` (Next 16, React 19, Tailwind 4) — 64 unit tests (Jest, pure logic only) + 1
 Playwright smoke test: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
