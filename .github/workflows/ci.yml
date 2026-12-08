@@ -49,7 +49,8 @@ jobs:
       - run: python -m pytest tests/ -v
 
   # Integration tests run against REAL OpenSearch + Postgres/pgvector, not mocks.
-  # Ingestion-worker storage layer now; apps/api retrieval clients join later.
+  # This job is the ingestion worker's storage layer; the api's retrieval clients
+  # are in `api-integration-tests` below.
   integration-tests:
     runs-on: ubuntu-latest
     needs: ingestion-worker-tests
@@ -94,6 +95,92 @@ jobs:
       - run: pip install -r requirements-integration.txt
       - run: python -m pytest tests/integration -v
 
+  # The api's `*.integration-spec.ts` files (retrievers, facets, readiness probes, and the
+  # real embedding model against the Python vectors). `pnpm test` in `unit-tests` skips them
+  # because RUN_INTEGRATION is unset there. Each spec makes its own throwaway index/rows, and
+  # applies the Postgres schema itself, so the services start empty.
+  api-integration-tests:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    services:
+      opensearch:
+        image: opensearchproject/opensearch:2.17.0
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+          OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports: ["9200:9200"]
+        options: >-
+          --health-cmd "curl -sf http://localhost:9200/_cluster/health || exit 1"
+          --health-interval 10s --health-timeout 5s --health-retries 15
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: codesearch
+          POSTGRES_PASSWORD: codesearch_ci  # throwaway CI container, not a secret
+          POSTGRES_DB: codesearch
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U codesearch"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      RUN_INTEGRATION: "1"
+      OPENSEARCH_HOST: http://localhost:9200
+      POSTGRES_DSN: postgresql://codesearch:codesearch_ci@localhost:5432/codesearch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # transformers.js caches the model inside its own package folder, so cache that folder
+      # (the glob covers the version in the pnpm path). The key changes when the model name
+      # or the library pin changes, so a stale model is never reused.
+      - name: Cache the embedding model
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.pnpm/@huggingface+transformers@*/node_modules/@huggingface/transformers/.cache
+          key: embedding-model-${{ hashFiles('apps/api/package.json', 'apps/api/src/retrieval/transformers-query-embedder.ts') }}
+      - run: pnpm --filter api test
+
+  # One browser smoke test of the web app against a fake api (apps/web/e2e), so no stores
+  # are needed. Playwright builds and starts the production app itself.
+  e2e-tests:
+    runs-on: ubuntu-latest
+    needs: lint-and-typecheck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --filter web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - name: Cache the browser
+        id: browser-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # Always run: on a cache hit the download is skipped, but the OS libraries Chromium
+      # needs are not part of the cache and still have to be installed.
+      - run: pnpm --filter web exec playwright install --with-deps chromium
+      - run: pnpm --filter web e2e
+      - name: Upload the report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 7
+
   security-scan:
     runs-on: ubuntu-latest
     # The repo's default token is read-only. CodeQL must upload its results (SARIF)
@@ -118,5 +205,4 @@ jobs:
       - name: CodeQL analysis
         uses: github/codeql-action/analyze@v3
 
-  # e2e (Playwright) and build/deploy jobs are added once apps/web and
-  # apps/api have real entrypoints to build against.
+  # Build/deploy jobs come with the Docker bundle.
