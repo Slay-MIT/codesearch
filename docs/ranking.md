@@ -64,6 +64,10 @@ These are starting values, not tuned ones (see below).
 
 ## Known limitations and open questions
 
+**Measured since on 15 repos with labelled queries: `docs/ranking-evaluation.md`.** In short: 1 is confirmed,
+2 shows almost no effect either way, and 3 went away with the multi-repo index. The notes below are the
+original one-repo observations.
+
 Measured on the dev index (psf/requests, about 50 chunks, 4 queries, 20
 candidates per retriever):
 
