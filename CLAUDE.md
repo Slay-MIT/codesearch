@@ -36,7 +36,7 @@ remaining steps with model + time for each, session plan).
   idempotent, but never deletes: 15 of those chunks are zod symlink duplicates that the
   worker no longer produces.
 
-`apps/api` (NestJS 11) — 175 unit + 25 integration tests passing: validated
+`apps/api` (NestJS 11) — 190 unit + 25 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
 `GET /ready` (`health/`: OpenSearch index + Postgres + embedding-model warm-up,
 per-check 5 s timeout, 503 + report if any fails; Redis deliberately excluded),
@@ -51,7 +51,9 @@ the embedding model right after `listen()`, fire-and-forget),
 chunkId, 4 normalised signals, weighted sum, per-result breakdown;
 `docs/ranking.md` explains every choice), and `GET /search` (`SearchService`:
 retrievers in parallel via `allSettled`, `fuse`, `degraded` flag if one side is
-down, 502 only if both are).
+down, 502 only if both are). `eval/` measures ranking quality offline: labelled queries, a frozen
+capture of both retrievers' hits (`candidates.json`), and a floor in the unit tests. Baseline nDCG@10
+0.527 on dev (`docs/ranking-evaluation.md`); the tuning itself is not done.
 
 `apps/web` (Next 16, React 19, Tailwind 4) — 64 unit tests (Jest, pure logic only) + 1
 Playwright smoke test: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
@@ -62,11 +64,11 @@ badge math, formatting, filters, facets; `src/components/` = form with filters, 
 The web UI bundle is done.
 
 CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
-integration tests, **api integration tests** (all 200 api tests, real OpenSearch + pgvector, model
+integration tests, **api integration tests** (all 215 api tests, real OpenSearch + pgvector, model
 cached), **Playwright e2e** (browser cached, report uploaded on failure), and Gitleaks + CodeQL.
 
 **Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache; ranking
-evaluation; Docker images; Terraform.
+tuning (the evaluation is built); Docker images; Terraform.
 
 ## Local dev commands
 
@@ -87,6 +89,7 @@ pnpm install --frozen-lockfile
 pnpm lint; pnpm typecheck; pnpm test
 $env:RUN_INTEGRATION="1"; pnpm test   # + live OpenSearch/pgvector + real model parity (~90 MB download once)
 pnpm --filter api build; node apps/api/dist/main.js   # GET localhost:3001/health
+pnpm --filter api eval     # ranking quality on the dev queries, offline (no Docker)
 
 # web (needs the api running; API_URL overrides its address)
 pnpm --filter api dev      # terminal 1: localhost:3001
@@ -158,7 +161,10 @@ pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fa
 - Known limitation: no stemming (`request` ≠ `requests`); tracked in the roadmap.
 - Ranking (`src/ranking/`) stays pure: no I/O, and time is passed in as `now`.
   Any change to a normaliser or weight must update `docs/ranking.md`, and must
-  be backed by a measurement, not by a few queries judged by eye.
+  be backed by a measurement, not by a few queries judged by eye: `pnpm --filter api eval` and the
+  decision rule in `docs/ranking-evaluation.md`. Tune on `dev` only; run `--split=test` once, at the end.
+  Changing a retriever, the chunker or the labels needs `eval:capture` against the separate eval stores
+  (`OPENSEARCH_INDEX=code_chunks_eval`, database `codesearch_eval`), never the dev ones.
 - CI: the repo's default `GITHUB_TOKEN` is read-only. The `security-scan` job
   declares its own `permissions` (incl. `security-events: write`) so CodeQL can
   upload results; keep permissions per-job, never repo-wide. CodeQL "default

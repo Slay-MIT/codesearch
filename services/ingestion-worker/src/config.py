@@ -79,6 +79,7 @@ class ServiceConfig:
 
     github_token: str | None
     opensearch_host: str
+    opensearch_index: str
     postgres_dsn: str
     embedding_model: str
 
@@ -87,6 +88,8 @@ class ServiceConfig:
         return cls(
             github_token=os.getenv("GITHUB_TOKEN"),
             opensearch_host=os.getenv("OPENSEARCH_HOST", "http://localhost:9200"),
+            # Same variable and default as the api, so both can be pointed at another corpus.
+            opensearch_index=os.getenv("OPENSEARCH_INDEX", "code_chunks"),
             postgres_dsn=os.getenv(
                 "POSTGRES_DSN",
                 "postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch",

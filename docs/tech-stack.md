@@ -294,7 +294,7 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 ## Item: CI for integration + e2e *(built)*: GitHub Actions service containers + Playwright
 - **api integration job:** OpenSearch and `pgvector/pgvector:pg16` start as service containers; the api's
   `*.integration-spec.ts` files run with `RUN_INTEGRATION=1`. The same step in `unit-tests` skips them
-  (flag unset), which keeps that job fast. In CI the api now runs 200 tests, not 175. It is a separate job
+  (flag unset), which keeps that job fast. When it was added, CI went from 175 to 200 api tests. It is a separate job
   from the worker's integration job so the two run in parallel and one failure does not hide the other.
 - **Model cache:** transformers.js stores the model inside its own package folder, so that folder is what
   gets cached. The key hashes the file that names the model and `apps/api/package.json` (which pins the
@@ -307,13 +307,27 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
   containers twice, but couples two suites and serialises them); running Docker Compose inside CI (slower
   and duplicates what service containers already do).
 
+## Item: Ranking evaluation *(built; tuning still to do)*: plain TypeScript, no library
+- **What:** 60 labelled queries, the real retrievers' hits frozen in a 0.4 MB JSON file, and a script that
+  scores any fusion variant offline. Method, baseline and tuning plan: `docs/ranking-evaluation.md`.
+- **Why it lives in `apps/api/eval`:** it calls the real `fuse()`, so it measures what ships. It is not part
+  of the production build.
+- **Why freeze the hits:** scoring takes seconds and is repeatable, so CI can fail a change that makes
+  ranking worse. Checked: the offline top 10 equals the live service's for all 68 queries.
+- **Why a held-out split:** tuning on every query would only show that we fitted those queries.
+- **Separate stores for the corpus:** the worker now reads `OPENSEARCH_INDEX` like the api does, so the
+  evaluation index sits next to the dev one and neither can disturb the other.
+- **Alternatives:** `trec_eval` / `ranx` (standard tools, but Python or C, while fusion is TypeScript; the metrics
+  are about 60 lines); click data from real users (better than labels, but there are no users yet); asking
+  an LLM to grade every result (more labels, but they would need checking by a person too).
+
 ---
 
 ## Items still to build *(planned; choices are current plans)*
 
 | Item | Planned stack | Why / notes |
 |---|---|---|
-| Ranking evaluation | A small script + labelled query set; metrics such as MRR / precision@k | Measure before tuning: otherwise it's guessing. |
+| Ranking tuning | The evaluation above | Experiments and decision rule are already written down. |
 | On-demand indexing | Redis-backed job queue, long-running Python worker (library TBD) | Lets users add any public repo. Needs limits on size and request rate. |
 | Keep it fresh | Content hashes per file, scheduled job | Re-embed only what changed and delete what is gone. |
 | Vector index | pgvector **HNSW** | Semantic search scans every chunk today: fine at 4k, slow at hundreds of thousands. |

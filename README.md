@@ -72,7 +72,9 @@ quota check), lexical and semantic retrieval, rank fusion, `GET /search` (with g
 degradation), `GET /ready`, and the web UI (search page with the "why it ranked here"
 breakdown, language/repo filters, a browser smoke test), over a 15-repo corpus (3,914 chunks)
 indexed in both stores, with CI running the unit, integration (real OpenSearch and pgvector) and
-browser tests. Next: ranking evaluation, indexing any public repo on demand, then deployment. Checklist and build order: `docs/roadmap.md`; current details:
+browser tests. Ranking quality is measured on labelled queries (`docs/ranking-evaluation.md`). Next:
+tuning the ranking against that baseline, indexing any public repo on demand, then deployment.
+Checklist and build order: `docs/roadmap.md`; current details:
 `CLAUDE.md`.
 
 ## License

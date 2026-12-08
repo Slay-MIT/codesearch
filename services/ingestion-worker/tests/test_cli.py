@@ -50,8 +50,9 @@ def _install_fakes(monkeypatch, stats, record):
             record["token"] = token
 
     class FakeLexical:
-        def __init__(self, host):
+        def __init__(self, host, index):
             record["host"] = host
+            record["index"] = index
 
         def ensure_index(self):
             record["index_ready"] = True
@@ -93,6 +94,7 @@ def test_happy_path_wires_services_and_returns_0(config_file, monkeypatch, capsy
     record = {}
     _install_fakes(monkeypatch, IngestionStats(repos_processed=1, files_processed=2, chunks_written=5), record)
     monkeypatch.setenv("GITHUB_TOKEN", "tok")
+    monkeypatch.setenv("OPENSEARCH_INDEX", "other_index")
     rc = cli.main(
         ["--config", str(config_file), "--repo", "a/b", "--max-files", "3", "--batch-size", "8"]
     )
@@ -102,6 +104,7 @@ def test_happy_path_wires_services_and_returns_0(config_file, monkeypatch, capsy
     assert record["only"] == {"a/b"}
     assert record["max_files"] == 3
     assert record["batch_size"] == 8
+    assert record["index"] == "other_index"
     assert record["token"] == "tok"
     assert record["index_ready"] and record["schema_ready"] and record["closed"]
 
