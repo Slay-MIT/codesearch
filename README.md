@@ -71,8 +71,8 @@ In progress. Built: ingestion pipeline (15-repo corpus, one archive download per
 quota check), lexical and semantic retrieval, rank fusion, `GET /search` (with graceful
 degradation), `GET /ready`, and the web UI (search page with the "why it ranked here"
 breakdown, language/repo filters, a browser smoke test), over a 15-repo corpus (3,914 chunks)
-indexed in both stores. Next: CI for the browser test, ranking evaluation, indexing any public
-repo on demand, then deployment. Checklist and build order: `docs/roadmap.md`; current details:
+indexed in both stores, with CI running the unit, integration (real OpenSearch and pgvector) and
+browser tests. Next: ranking evaluation, indexing any public repo on demand, then deployment. Checklist and build order: `docs/roadmap.md`; current details:
 `CLAUDE.md`.
 
 ## License

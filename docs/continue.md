@@ -68,9 +68,9 @@ good to about ±50%; infra items are the least predictable.
 
 | # | Item | Model | Est. time | Notes |
 |---|---|---|---|---|
-| 1 (slice 1 done, slice 2 next) | **Web UI bundle**: Next.js search page, results + ranking badges, language/repo filters, degraded banner, one Playwright smoke test, plus model warm-up on API boot | Sonnet | 6–8 h (2 sessions) | Merges old UI + filters + Playwright + the warm-up half of readiness. The API already supports the filters. |
+| 1 (done) | **Web UI bundle**: Next.js search page, results + ranking badges, language/repo filters, degraded banner, one Playwright smoke test, plus model warm-up on API boot | Sonnet | 6–8 h (2 sessions) | Merges old UI + filters + Playwright + the warm-up half of readiness. The API already supports the filters. |
 | 2 (done) | Multi-repo corpus (15 repos), then archive downloads | Sonnet | done | 2 GitHub requests per repo; no token needed at this size. |
-| 3 | **CI bundle**: api integration tests + UI e2e job in one `ci.yml` pass | Sonnet | 1.5–2 h | Cache the ~90 MB model; Postgres service needs the schema fixture. |
+| 3 (done) | **CI bundle**: api integration tests + UI e2e job in one `ci.yml` pass | Sonnet | done | Both caches verified (miss, then hit). |
 | 4a | Ranking evaluation: design the method (labelled queries, MRR / precision@k) | **Opus** | 1–1.5 h | |
 | 4b | Ranking evaluation: run, tune weights, update `docs/ranking.md` | Sonnet | 2–3 h | Semantic under-weighting, priors, changelog dominance, stemming. |
 | | **Resume-ready milestone** (items 1–4b) | | **12–16.5 h** | A working, tuned, tested, searchable demo. |
