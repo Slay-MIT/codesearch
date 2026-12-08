@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     from src.vector_store import PgVectorStore
 
     svc = ServiceConfig.from_env()
-    lexical = OpenSearchWriter(svc.opensearch_host)
+    lexical = OpenSearchWriter(svc.opensearch_host, index=svc.opensearch_index)
     vector = PgVectorStore(svc.postgres_dsn)
     try:
         lexical.ensure_index()
