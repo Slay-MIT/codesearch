@@ -2,14 +2,14 @@ import { BadGatewayException, Controller, Get, Inject, Query } from "@nestjs/com
 import {
   FACET_SOURCE,
   Facets,
-  FacetSource,
+  type FacetSource,
   LEXICAL_RETRIEVER,
   LexicalHit,
-  LexicalRetriever,
+  type LexicalRetriever,
   RetrievalError,
   SEMANTIC_RETRIEVER,
   SemanticHit,
-  SemanticRetriever,
+  type SemanticRetriever,
 } from "../retrieval/types";
 import { parseSearchParams } from "./search-params";
 import { SearchResponse, SearchService } from "./search.service";

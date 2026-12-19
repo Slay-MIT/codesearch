@@ -161,6 +161,10 @@ pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fa
   `SCHEMA_SQL`, drift-guarded like the index mapping.
 - api pins: NestJS 11 (12 is ESM-only → breaks Jest on Node 20), TypeScript
   5.9 (7.x unsupported by ts-jest/typescript-eslint). Revisit when upgrading Node.
+  The api's tsconfig uses `module`/`moduleResolution` `node16` (not `node`, which TypeScript 6,
+  the version VS Code ships, rejects as deprecated; `ignoreDeprecations: "6.0"` breaks TS 5.9) and
+  `isolatedModules` (ts-jest requires it with `node16`). So an *interface* used in a decorated
+  constructor (`@Inject(TOKEN) x: SomeRetriever`) must be imported with `type`; classes stay normal.
 - Integration tests use unique index/repo names and clean up, so they're safe
   against local dev databases. api integration specs are `test/*.integration-spec.ts`,
   gated by `RUN_INTEGRATION=1` like the Python ones.
