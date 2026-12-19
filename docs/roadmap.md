@@ -43,8 +43,8 @@ by typing queries into a real page instead of editing URLs. Merged steps are mar
 (Reordered 2026-12-19: the goal is a public, usable instance quickly. Hosting must cost nothing for now:
 free options were researched in `docs/hosting-options.md`.)
 
-- [ ] **Docker bundle** **S**. Dockerfiles for api, web and worker (bake the embedding model into the api image) + Compose for the whole stack + the image-build CI job. **Measure the api's memory**: it decides whether a 512 MB free instance can run it. *`/ready` is already built: point the readiness probe at it; `/health` stays the liveness probe.*
-- [ ] **Free public deploy** **O then S**. Pick from `docs/hosting-options.md` once the api's memory is known: Neon (Postgres + pgvector) + Aiven (OpenSearch) + Render (web, api) if it fits; otherwise one VM on a cloud trial. Rebuild the corpus there with the worker. The user creates the accounts (cards, sign-ups); never commit their secrets.
+- [x] **Docker bundle** **S**. Dockerfiles for api (model baked in, 618 MB), web (Next standalone, 367 MB) and worker (CPU PyTorch, model baked in) + Compose profiles (`app`, `worker`) + CI job `docker-stack` that runs the whole stack from the images (worker indexes a repo, api and web answer a search, api image embeds offline at parity). **Measured api memory: 231 MiB idle, 279 MiB peak at 20 concurrent searches**: a 512 MB free instance is enough. Details: `docs/tech-stack.md`.
+- [ ] **Free public deploy** **O then S**. The api fits 512 MB, so start with `docs/hosting-options.md` option 1: Neon (Postgres + pgvector) + Aiven (OpenSearch) + Render (api; web on Render or Vercel). Fallback: one VM on a cloud trial. Rebuild the corpus there with the worker. The user creates the accounts (cards, sign-ups); never commit their secrets.
 - [ ] k6 load test, capture p50/p95 latency numbers for the README **S** (measure cold and warm separately)
 - [ ] Final README polish (architecture diagram, benchmark numbers, GIF demo) **S**
 

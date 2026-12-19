@@ -6,12 +6,15 @@ for now.
 
 ## What the app needs
 
-| Piece | Memory (estimate) | Notes |
-|---|---|---|
-| `apps/web` (Next.js) | ~150 MB | Server-rendered; can sleep when idle. |
-| `apps/api` (NestJS) | ~400–600 MB | Holds the ONNX embedding model in memory. **Measure in the Docker bundle**: it decides whether a 512 MB free instance is enough. |
-| OpenSearch | 1–1.5 GB | The heaviest piece. |
-| Postgres + pgvector | ~256 MB | 3,900 chunks + ~12k window vectors: tens of MB on disk. |
+Measured 2026-12-19 on the Docker images (`docker stats`, 3,914 chunks / 11,677 windows):
+
+| Piece | Memory | Image | Notes |
+|---|---|---|---|
+| `apps/web` (Next.js) | **30–37 MiB** | 367 MB | Standalone server; can sleep when idle. |
+| `apps/api` (NestJS) | **231 MiB** idle with the model loaded, 262 MiB after 100 searches, **279 MiB peak** at 20 concurrent searches | 618 MB | **Fits a 512 MB instance** with ~230 MB to spare. Ready ~6 s after start (model baked into the image). |
+| Ingestion worker | batch job, not always on | 528 MB | Runs once per index build, e.g. from a laptop or a CI job against the cloud stores. |
+| OpenSearch | 1–1.5 GB (estimate) | — | The heaviest piece; 512 MB Java heap in Compose. |
+| Postgres + pgvector | ~256 MB (estimate) | — | 3,900 chunks + ~12k window vectors: tens of MB on disk. |
 
 ## Free offers that exist today
 
@@ -33,10 +36,9 @@ for now.
 ## Options
 
 1. **$0, no card, stays up (recommended to try first):** Postgres on **Neon**, OpenSearch on
-   **Aiven**, web and api on **Render**. It works only if the api fits in 512 MB (measure first;
-   switching the model to its quantised version would shrink it but loses parity with the Python
-   side, see CLAUDE.md). Cost of free: the first request after idle takes about a minute, so the
-   README should say so.
+   **Aiven**, web and api on **Render**. The api fits in 512 MB (measured: 279 MiB peak). Cost of
+   free: the first request after idle takes about a minute, so the README should say so. Render's free
+   CPU allowance was not checked here: measure search latency there before publishing numbers.
 2. **$0 for 90 days to 6 months, simplest:** one VM on the **Google Cloud** trial or the **AWS** free
    plan running the same `docker compose` as on the laptop. Identical to local, no code changes.
    Needs a card; set a budget alert.
@@ -53,11 +55,11 @@ Partly, and the free part is the best one for first impressions:
 - **`apps/web`: yes.** Next.js deploys to Vercel with no configuration, free on Hobby, and unlike
   Render's free tier it does not take a minute to wake up after idling.
 - **`apps/api`: possibly, as an experiment.** Vercel runs a NestJS app as one function with no
-  configuration, but the whole function must fit in **250 MB uncompressed**. The api carries the
-  embedding runtime: `onnxruntime-node` is 288 MB as installed (it ships binaries for every OS; the
-  Linux x64 one is 45 MB), `onnxruntime-web` 140 MB and `@huggingface/transformers` 122 MB, plus the
-  90 MB model. It only fits if the bundle is trimmed to the Linux binary and the model is loaded from
-  outside the bundle, and each cold start then reloads the model (seconds). Vercel's "large
+  configuration, but the whole function must fit in **250 MB uncompressed**. As installed, the
+  embedding runtime alone is larger: `onnxruntime-node` is 288 MB (binaries for every OS; the Linux x64
+  one is 45 MB) and `onnxruntime-web` 140 MB. The Docker image shows the trimmed version fits:
+  its `node_modules`, model included, is **201 MB**. Vercel would need the same trimming in its own
+  build (excluding files from the function), and each cold start reloads the model (seconds). Vercel's "large
   functions" beta (up to 5 GB) would remove the size problem, but its docs do not say whether
   Hobby gets it. Free usage (4 CPU-hours a month) is plenty for a demo.
 - **OpenSearch and Postgres: no.** Vercel hosts functions, not these databases. Use **Neon**
@@ -68,8 +70,8 @@ Partly, and the free part is the best one for first impressions:
   it for a business, would need a paid Vercel plan or a different host.
 
 So the free combination to try first is: **web on Vercel, api on Render** (or on Vercel if the
-trimmed bundle fits), **Neon** and **Aiven** for the stores. The Docker bundle measures the api's
-memory and image size, which settles the api's host.
+trimmed bundle fits), **Neon** and **Aiven** for the stores. The api's memory (279 MiB peak) fits
+Render's free 512 MB instance.
 
 ## Sources (read 2026-12-19)
 

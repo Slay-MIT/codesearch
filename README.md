@@ -29,7 +29,22 @@ keyword match, from meaning, from the repository's popularity and from how recen
 
 ## Quick start
 
-You need Docker Desktop, Node.js 20.9+ with pnpm, and Python 3.11.
+### With Docker (nothing else to install)
+
+```bash
+# 1. Index the 15 bundled repositories into fresh stores (once; about 10 minutes on a laptop CPU)
+docker compose -f infra/docker/docker-compose.yml --profile worker run --rm worker
+# 2. Start the search engine
+docker compose -f infra/docker/docker-compose.yml --profile app up -d --build --wait
+```
+
+Open <http://localhost:3000>. The first command builds the worker image and starts OpenSearch and
+Postgres; the second builds and starts the api and the web app, and returns once search is ready.
+Index another public repository with `... run --rm worker src.cli --repo owner/name`.
+
+### From source (for development)
+
+You need Docker Desktop (for the stores), Node.js 20.9+ with pnpm, and Python 3.11.
 
 ```bash
 docker compose -f infra/docker/docker-compose.yml up -d   # OpenSearch, Postgres + pgvector
@@ -80,7 +95,8 @@ troubleshooting) is in [`docs/try-it.md`](docs/try-it.md).
 | `services/ingestion-worker` | Python | Downloads each repo as one archive, chunks code and docs, extracts defined names, embeds |
 | Keyword index | OpenSearch 2 | BM25 with a code-aware analyzer and a `defines` field |
 | Vector store | Postgres 16 + pgvector | 384-dimension embeddings (all-MiniLM-L6-v2), several windows per chunk |
-| CI | GitHub Actions | Lint, typecheck, unit, integration (real OpenSearch and Postgres), browser test, Gitleaks, CodeQL |
+| Packaging | Docker, Compose | One image each for api (model baked in), web (standalone Next.js) and worker; Compose runs the whole stack |
+| CI | GitHub Actions | Lint, typecheck, unit, integration (real OpenSearch and Postgres), browser test, the full stack from the Docker images, Gitleaks, CodeQL |
 
 The API embeds queries in-process with the same model the worker uses (its ONNX export), so no
 separate model server is needed.
@@ -173,7 +189,6 @@ alternatives), [`docs/ranking.md`](docs/ranking.md), [`docs/ranking-evaluation.m
 
 ## Roadmap
 
-- Docker images and a one-command stack
 - Public hosted instance
 - Index any public repository on demand from the UI, with job status
 - Incremental re-indexing: re-embed only changed files and drop deleted code
