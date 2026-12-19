@@ -49,12 +49,15 @@ caching and pagination stable.
 Relevance (lexical + semantic) carries 80%. Popularity and recency are
 **priors**: they break near-ties but can't lift an irrelevant chunk from a
 famous, fresh repo above a relevant one. A unit test enforces that invariant.
-These are starting values, not tuned ones (see below).
+Measured on 2026-12-19 against five other lexical:semantic splits, with cosine both absolute and scaled
+per query, and Reciprocal Rank Fusion: none beat these values on the labelled queries, so they stay
+(`docs/ranking-evaluation.md`, "Tuning log").
 
 ## Alternatives considered
 
 - **Reciprocal Rank Fusion** (`Σ 1/(k + rank)`) is robust to score scales and
-  needs no normalisation. It was rejected because it uses ranks only. That
+  needs no normalisation. Measured on 2026-12-19 it scored lower (−0.036 nDCG@10). It was rejected
+  because it uses ranks only. That
   rules out popularity and recency as inputs, gives a breakdown nobody can
   interpret ("rank 3 lexically"), and makes cosine 0.9 and 0.3 count the same
   at equal rank.
@@ -64,9 +67,13 @@ These are starting values, not tuned ones (see below).
 
 ## Known limitations and open questions
 
-**Measured since on 15 repos with labelled queries: `docs/ranking-evaluation.md`.** In short: 1 is confirmed,
-2 shows almost no effect either way, and 3 went away with the multi-repo index. The notes below are the
-original one-repo observations.
+**Measured since on 15 repos with labelled queries: `docs/ranking-evaluation.md`.** In short: 1 was real,
+but re-weighting did not fix it; the cause was retrieval (the model read only the start of each chunk, and
+keyword search favoured mentions over definitions), fixed on 2026-12-19. 2 shows almost no effect either
+way, and 3 went away with the multi-repo index. **Open:** one weighting for every query. On held-out
+queries keyword search alone still edges out hybrid (0.628 vs 0.614), and semantic alone wins on
+paraphrases; query-dependent weights are the next experiment. The notes below are the original one-repo
+observations.
 
 Measured on the dev index (psf/requests, about 50 chunks, 4 queries, 20
 candidates per retriever):
