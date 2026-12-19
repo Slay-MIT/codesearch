@@ -8,10 +8,11 @@ import {
   SemanticSearchError,
 } from "./types";
 
-/** Table written by the ingestion worker (`vector_store.SCHEMA_SQL`). */
+/** Tables written by the ingestion worker (`vector_store.SCHEMA_SQL`). */
 export const CHUNKS_TABLE = "code_chunks";
+/** One vector per window of a chunk that the model reads whole (worker: `src/windows.py`). */
+export const WINDOWS_TABLE = "chunk_windows";
 
-/** The subset of `pg.Pool` we use; a structural type so tests pass a fake. */
 export interface Queryable {
   query(text: string, values: unknown[]): Promise<{ rows: unknown[] }>;
 }
@@ -31,38 +32,48 @@ export function vectorLiteral(vector: number[]): string {
 }
 
 /**
- * Nearest chunks by cosine distance (`<=>`). Pure, so it's unit-tested
- * without a database.
+ * Nearest chunks by cosine similarity, a chunk scoring as its BEST window ("MaxP").
+ * The model reads ~256 word-pieces and most chunks are longer, so one vector per chunk
+ * described only its first half. Pure, so it's unit-tested without a database.
  *
  * - Every input is a bind parameter, never string-concatenated: filter values
  *   come from users.
  * - Both stored and query vectors are unit-length, so `1 - distance` is the
  *   cosine similarity.
- * - Filters are in WHERE. With no ANN index (today: exact scan) that's exact.
- *   If an HNSW index is added later, pgvector filters *after* the index scan,
- *   so filtered queries can return fewer than `limit` rows; revisit
- *   (`hnsw.ef_search` / iterative scans) at that point.
+ * - Filters are in WHERE, and the chunks table is joined only when there are filters.
+ *   With no ANN index (today: exact scan of every window) that's exact. An HNSW index
+ *   cannot serve a GROUP BY: when one is added, take the nearest N windows first
+ *   (`ORDER BY embedding <=> $1 LIMIT n`), then group, and mind that pgvector filters
+ *   after the index scan (`hnsw.ef_search` / iterative scans).
+ * - Ties are broken by chunk id, so equal scores never reorder between runs.
  */
 export function buildSemanticQuery(vector: number[], filters: SearchFilters, limit: number): SqlQuery {
   const values: unknown[] = [vectorLiteral(vector)];
   const where: string[] = [];
   if (filters.language) {
     values.push(filters.language);
-    where.push(`language = $${values.length}`);
+    where.push(`f.language = $${values.length}`);
   }
   if (filters.repo) {
     values.push(filters.repo);
-    where.push(`repo = $${values.length}`);
+    where.push(`f.repo = $${values.length}`);
   }
   values.push(limit);
 
   const text = [
-    "SELECT chunk_id, repo, path, language, start_line, end_line, content, stars, pushed_at,",
-    "       1 - (embedding <=> $1::vector) AS similarity",
-    `FROM ${CHUNKS_TABLE}`,
-    where.length ? `WHERE ${where.join(" AND ")}` : "",
-    "ORDER BY embedding <=> $1::vector",
-    `LIMIT $${values.length}`,
+    "SELECT c.chunk_id, c.repo, c.path, c.language, c.start_line, c.end_line, c.content, c.stars, c.pushed_at,",
+    "       best.similarity",
+    "FROM (",
+    "  SELECT w.chunk_id, MAX(1 - (w.embedding <=> $1::vector)) AS similarity",
+    `  FROM ${WINDOWS_TABLE} w`,
+    where.length ? `  JOIN ${CHUNKS_TABLE} f ON f.chunk_id = w.chunk_id` : "",
+    where.length ? `  WHERE ${where.join(" AND ")}` : "",
+    "  GROUP BY w.chunk_id",
+    "  ORDER BY similarity DESC, w.chunk_id",
+    `  LIMIT $${values.length}`,
+    ") best",
+    `JOIN ${CHUNKS_TABLE} c ON c.chunk_id = best.chunk_id`,
+    "ORDER BY best.similarity DESC, c.chunk_id",
   ]
     .filter(Boolean)
     .join("\n");

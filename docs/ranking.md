@@ -6,8 +6,8 @@ Every result carries a score breakdown, so any ranking can be explained.
 ## Pipeline
 
 ```
-query ─┬─ lexical retriever (OpenSearch BM25, code-aware analyzer) ─ top N ─┐
-       └─ semantic retriever (pgvector cosine, all-MiniLM-L6-v2) ── top N ─┴─ union by chunkId ─ score ─ sort ─ top k
+query ─┬─ lexical  (OpenSearch BM25: code analyzer + bonus for defined names) ─ top N ─┐
+       └─ semantic (pgvector cosine, all-MiniLM-L6-v2, best window per chunk) ── top N ─┴─ union by chunkId ─ score ─ sort ─ top k
 ```
 
 Both stores key a chunk by the same deterministic `chunkId` (a hash of repo,

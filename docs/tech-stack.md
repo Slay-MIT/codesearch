@@ -307,7 +307,7 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
   containers twice, but couples two suites and serialises them); running Docker Compose inside CI (slower
   and duplicates what service containers already do).
 
-## Item: Ranking evaluation *(built; tuning still to do)*: plain TypeScript, no library
+## Item: Ranking evaluation *(built)*: plain TypeScript, no library
 - **What:** 60 labelled queries, the real retrievers' hits frozen in a 0.4 MB JSON file, and a script that
   scores any fusion variant offline. Method, baseline and tuning plan: `docs/ranking-evaluation.md`.
 - **Why it lives in `apps/api/eval`:** it calls the real `fuse()`, so it measures what ships. It is not part
@@ -321,16 +321,36 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
   are about 60 lines); click data from real users (better than labels, but there are no users yet); asking
   an LLM to grade every result (more labels, but they would need checking by a person too).
 
+## Item: Ranking tuning *(built)*: OpenSearch analysis + a symbol field, pgvector windows
+- **What:** two retrieval fixes, each measured on the evaluation above (`docs/ranking-evaluation.md`,
+  "Tuning log"). Re-weighting the fusion formula was tried first and did nothing measurable.
+- **Keyword side:** a `pattern` tokenizer (cut at every non-identifier character) replaces the
+  whitespace one, and a `defines` field lists the names each chunk defines (regular expressions per
+  language, `src/symbols.py`). The query adds it as an optional clause that needs every query word.
+  - *Why regex, not a parser (tree-sitter):* chunks are 60-line slices that a parser rejects as broken
+    code, a miss only costs a bonus, and it adds no native dependency to the worker.
+  - *Why an index field, not a re-rank in the api:* OpenSearch applies it before the top-N cut, so a
+    definition at keyword rank 150 can still make the list.
+- **Semantic side:** each chunk is embedded as windows of whole lines that fit the model, stored one row
+  per window in a `chunk_windows` table; a chunk scores as its best window (`MAX` + `GROUP BY`).
+  - *Why:* all-MiniLM-L6-v2 reads 256 word-pieces and the median chunk is 558, so one vector per chunk
+    described only its start.
+  - *Alternatives measured:* bge-small-en-v1.5 (same size, reads 512): worse than MiniLM with windows,
+    with and without windows. Smaller chunks: would change chunk ids, the keyword side and the labels'
+    anchors at once, so not comparable. Reciprocal Rank Fusion: worse than the weighted formula.
+- **Tools:** `python -m src.reindex` (new index from stored chunks, for analyzer changes) and
+  `python -m src.reembed` (refill windows from stored chunks, for model or windowing changes). Both keep
+  the corpus identical, which is what makes before/after comparisons fair, and neither calls GitHub.
+
 ---
 
 ## Items still to build *(planned; choices are current plans)*
 
 | Item | Planned stack | Why / notes |
 |---|---|---|
-| Ranking tuning | The evaluation above | Experiments and decision rule are already written down. |
 | On-demand indexing | Redis-backed job queue, long-running Python worker (library TBD) | Lets users add any public repo. Needs limits on size and request rate. |
 | Keep it fresh | Content hashes per file, scheduled job | Re-embed only what changed and delete what is gone. |
-| Vector index | pgvector **HNSW** | Semantic search scans every chunk today: fine at 4k, slow at hundreds of thousands. |
+| Vector index | pgvector **HNSW** | Semantic search scans every window today (~3 per chunk): fine at 12k, slow at hundreds of thousands. An HNSW index cannot serve the `GROUP BY`: take the nearest N windows first, then group. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
 | Dockerfiles | Multi-stage Docker builds | Kubernetes only runs images. Bake the embedding model into the api image to avoid a 90 MB download at pod start. |
 | Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code; mirrors the production cloud-platform work on your CV. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |

@@ -37,22 +37,34 @@ run("PgvectorSemanticRetriever (live pgvector)", () => {
   const embedder: QueryEmbedder = { embed: async (t) => vec(t) };
   const retriever = new PgvectorSemanticRetriever(pool, embedder);
 
-  // [chunk_id, repo, path, language, stars, pushed_at, embedding-of]
+  const C = `${prefix}/long`;
+  // [chunk_id, repo, path, language, stars, pushed_at, windows (each embedded with its fixture vector)]
   const ROWS = [
-    [`${prefix}-1`, A, "retry.py", "py", 900, "2026-12-01T00:00:00Z", "def retry_with_backoff(fn, retries=3):"],
-    [`${prefix}-2`, A, "limits.ts", "ts", 5, null, "RateLimiter"],
-    [`${prefix}-3`, A, "client.py", "py", 0, null, "parse json response and handle errors"],
-    [`${prefix}-4`, B, "adapter.py", "py", 0, null, "session.mount('https://', HTTPAdapter(max_retries=3))"],
+    [`${prefix}-1`, A, "retry.py", "py", 900, "2026-12-01T00:00:00Z", ["def retry_with_backoff(fn, retries=3):"]],
+    [`${prefix}-2`, A, "limits.ts", "ts", 5, null, ["RateLimiter"]],
+    [`${prefix}-3`, A, "client.py", "py", 0, null, ["parse json response and handle errors"]],
+    [`${prefix}-4`, B, "adapter.py", "py", 0, null, ["session.mount('https://', HTTPAdapter(max_retries=3))"]],
+    // a long chunk whose relevant part is its SECOND window: a single vector of the start would miss it
+    [`${prefix}-5`, C, "long.py", "py", 0, null, ["parse json response and handle errors", "def retry_with_backoff(fn, retries=3):"]],
   ] as const;
+  const WINDOWS = new Map<string, readonly string[]>(ROWS.map((r) => [r[0], r[6]]));
+  const cosine = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
 
   beforeAll(async () => {
     await pool.query(readFileSync(join(__dirname, "fixtures", "code_chunks.schema.sql"), "utf8"));
-    for (const [id, repo, path, language, stars, pushedAt, embeddingOf] of ROWS) {
+    for (const [id, repo, path, language, stars, pushedAt, windows] of ROWS) {
       await pool.query(
-        `INSERT INTO code_chunks (chunk_id, repo, path, language, start_line, end_line, content, stars, pushed_at, embedding)
-         VALUES ($1, $2, $3, $4, 1, 3, $5, $6, $7, $8::vector)`,
-        [id, repo, path, language, embeddingOf, stars, pushedAt, vectorLiteral(vec(embeddingOf))],
+        `INSERT INTO code_chunks (chunk_id, repo, path, language, start_line, end_line, content, stars, pushed_at)
+         VALUES ($1, $2, $3, $4, 1, 3, $5, $6, $7)`,
+        [id, repo, path, language, windows.join("\n"), stars, pushedAt],
       );
+      for (const [n, text] of windows.entries()) {
+        await pool.query("INSERT INTO chunk_windows (chunk_id, window_no, embedding) VALUES ($1, $2, $3::vector)", [
+          id,
+          n,
+          vectorLiteral(vec(text)),
+        ]);
+      }
     }
   });
 
@@ -76,10 +88,17 @@ run("PgvectorSemanticRetriever (live pgvector)", () => {
     const sims = hits.map((h) => h.similarity);
     expect([...sims].sort((x, y) => y - x)).toEqual(sims);
     for (const h of hits) {
-      const stored = vec(h.content); // content holds the text its embedding came from
-      const cosine = stored.reduce((s, x, i) => s + x * vec(q)[i], 0);
-      expect(h.similarity).toBeCloseTo(cosine, 4);
+      const [only] = WINDOWS.get(h.chunkId)!;
+      expect(h.similarity).toBeCloseTo(cosine(vec(only), vec(q)), 4);
     }
+  });
+
+  it("scores a long chunk by its best window, not its first", async () => {
+    const q = "how to retry an http request with exponential backoff";
+    const [hit] = await retriever.search(q, { repo: C }, 1);
+    const [first, second] = WINDOWS.get(hit.chunkId)!.map((w) => cosine(vec(w), vec(q)));
+    expect(second).toBeGreaterThan(first);
+    expect(hit.similarity).toBeCloseTo(second, 4);
   });
 
   it("maps ranking metadata, degrading unknowns to 0 / null", async () => {

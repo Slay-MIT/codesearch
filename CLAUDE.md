@@ -15,7 +15,7 @@ How to run/try everything by hand: `docs/try-it.md`.
 **Starting a new session? Read `docs/continue.md` first** (state, setup checks,
 remaining steps with model + time for each, session plan).
 
-`services/ingestion-worker` (Python) — 142 unit + 13 integration tests passing:
+`services/ingestion-worker` (Python) — 153 unit + 15 integration tests passing:
 - `config.py`, `chunker.py`, `github_fetcher.py` (`iter_files`: content from one
   repo archive, 2 requests per repo in total; `list_files`: tree only, for `--dry-run`;
   also `get_repo_metadata`:
@@ -27,7 +27,10 @@ remaining steps with model + time for each, session plan).
   `symbols.py` (names a chunk defines: `def`/`class`/`func`/`function`/`type`/...),
   `reindex.py` (`python -m src.reindex --source A --dest B`: rebuild an index with the
   current mapping from the chunks already stored; no GitHub, no re-embedding),
-  `vector_store.py` (pgvector upsert)
+  `vector_store.py` (pgvector: chunk text in `code_chunks`, vectors in `chunk_windows`),
+  `windows.py` (split a chunk into windows of whole lines the model reads in full),
+  `reembed.py` (`python -m src.reembed`: refill `chunk_windows` from the stored chunks;
+  no GitHub, OpenSearch untouched; needs `.venv-full`)
 - `pipeline.py` — fetch→chunk→embed→write both stores; collaborators injected
 - `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N] [--dry-run]`;
   exit codes 0 ok / 1 repos failed / 2 bad config / 3 rate-limited (or, with
@@ -39,7 +42,7 @@ remaining steps with model + time for each, session plan).
   idempotent, but never deletes: 15 of those chunks are zod symlink duplicates that the
   worker no longer produces.
 
-`apps/api` (NestJS 11) — 190 unit + 25 integration tests passing: validated
+`apps/api` (NestJS 11) — 192 unit + 27 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
 `GET /ready` (`health/`: OpenSearch index + Postgres + embedding-model warm-up,
 per-check 5 s timeout, 503 + report if any fails; Redis deliberately excluded),
@@ -55,9 +58,10 @@ chunkId, 4 normalised signals, weighted sum, per-result breakdown;
 `docs/ranking.md` explains every choice), and `GET /search` (`SearchService`:
 retrievers in parallel via `allSettled`, `fuse`, `degraded` flag if one side is
 down, 502 only if both are). `eval/` measures ranking quality offline: labelled queries, a frozen
-capture of both retrievers' hits (`candidates.json`), and a floor in the unit tests. nDCG@10 on dev:
-0.546 at baseline, 0.596 after the keyword-search fixes of 2026-12-19 (`docs/ranking-evaluation.md`).
-The semantic side and the fusion weights are being tuned next.
+capture of both retrievers' hits (`candidates.json`), and a floor in the unit tests (`MIN_NDCG` 0.65).
+Tuned 2026-12-19 (`docs/ranking-evaluation.md`, "Tuning log"): nDCG@10 dev 0.546 -> 0.653, held-out test
+0.533 -> 0.614, both beyond noise; the fusion weights are unchanged, the gains are retrieval fixes. The test
+split is now spent: further tuning needs new held-out queries.
 
 `apps/web` (Next 16, React 19, Tailwind 4) — 64 unit tests (Jest, pure logic only) + 1
 Playwright smoke test: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
@@ -68,11 +72,11 @@ badge math, formatting, filters, facets; `src/components/` = form with filters, 
 The web UI bundle is done.
 
 CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
-integration tests, **api integration tests** (all 215 api tests, real OpenSearch + pgvector, model
+integration tests, **api integration tests** (all 219 api tests, real OpenSearch + pgvector, model
 cached), **Playwright e2e** (browser cached, report uploaded on failure), and Gitleaks + CodeQL.
 
-**Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache; ranking
-tuning (the evaluation is built); Docker images; Terraform.
+**Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache; Docker
+images; hosting (options researched: `docs/hosting-options.md`); Terraform.
 
 ## Local dev commands
 
@@ -87,6 +91,10 @@ $env:RUN_INTEGRATION="1"; python -m pytest tests/integration -v   # needs Docker
 # Real ingestion needs torch: separate venv so the lean one stays lean
 python -m venv .venv-full; .venv-full\Scripts\pip install -r requirements-dev.txt
 .venv-full\Scripts\python -m src.cli --repo psf/requests --max-files 5
+# Stores filled before 2026-12-19 need a one-off rebuild (no GitHub; old data kept): the new analyzer
+# and `defines` need a new index, semantic search needs `chunk_windows`
+.venv\Scripts\python -m src.reindex --source code_chunks --dest code_chunks_v2   # then OPENSEARCH_INDEX=code_chunks_v2
+.venv-full\Scripts\python -m src.reembed                                         # ~15 min for ~4k chunks on a laptop CPU
 
 # api (from repo root)
 pnpm install --frozen-lockfile
@@ -133,6 +141,12 @@ pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fa
   and refreshed on re-ingest. Unknown values degrade to 0 / NULL, never errors.
   Normalisation (log-scaling stars, recency decay) belongs in `apps/api` fusion,
   not in the stores.
+- Each chunk is embedded as **windows** of whole lines that fit the model (256 word-pieces;
+  a typical chunk is ~560, so one vector per chunk only described its start). Vectors live in
+  `chunk_windows` (one row per window), and the api scores a chunk by its best window (MAX).
+  The old `code_chunks.embedding` column is no longer written or read; the schema keeps old data
+  and only drops its NOT NULL. Changing windowing or the model: `python -m src.reembed`, then
+  re-capture. bge-small-en-v1.5 was measured and did not beat MiniLM with windows.
 - Embedding dim (384, all-MiniLM-L6-v2) is fixed in `embedder.EMBEDDING_DIM`
   and the pgvector column; changing the model means a schema migration. The
   api embeds queries with the same model's ONNX export (`Xenova/all-MiniLM-L6-v2`)
