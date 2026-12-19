@@ -1,111 +1,188 @@
 # CodeSearch
 
-A hybrid (lexical + semantic) search engine over open-source code and documentation,
-with a custom rank-fusion layer that combines keyword relevance, semantic similarity,
-repository popularity, and recency.
+[![CI](https://github.com/Slay-MIT/codesearch/actions/workflows/ci.yml/badge.svg)](https://github.com/Slay-MIT/codesearch/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## Why this exists
+**Search open-source code by name or by meaning, and see why each result ranked where it did.**
 
-Most "search engine" portfolio projects wrap a single vector DB call and call it a day.
-CodeSearch instead treats ranking as the actual engineering problem: two independent
-retrieval paths (BM25 lexical, embedding-based semantic) are fused and re-ranked by a
-transparent, tunable scoring function — and every query response includes a breakdown
-of *why* a result ranked where it did.
+Type `HTTPAdapter` and the class definition comes first, ahead of the files that only use it.
+Type *"show a progress bar while a long task runs"* and you get `click.progressbar`, its examples and
+the httpx guide to download progress bars. Every result shows its working: how much of its score came from the
+keyword match, from meaning, from the repository's popularity and from how recently it was updated.
 
-## Architecture
+## Features
+
+- **Keyword and meaning search in one box.** Exact names go through BM25 keyword search
+  (OpenSearch); questions and paraphrases go through sentence embeddings (Postgres + pgvector).
+  Both run on every query and their results are fused.
+- **Built for code, not prose.** The keyword index understands `snake_case` and `camelCase`,
+  and knows where each name is *defined*, so definitions beat call sites. Long files
+  are embedded in windows the model reads in full, so the end of a function counts as much as its start.
+- **Explainable ranking.** One score from four signals (keyword, meaning, popularity, recency),
+  returned per result by the API and drawn as bars in the UI.
+- **Filters and shareable links.** Narrow by language and repository; every search is a URL, and each
+  result links to the exact lines on GitHub.
+- **Degrades instead of failing.** If one store is down you still get the other side's results,
+  clearly marked as partial. `/health` and `/ready` are ready for a load balancer or Kubernetes.
+- **Quality is measured, not eyeballed.** A labelled query set scores every ranking change, and CI
+  blocks changes that make search worse.
+
+## Quick start
+
+You need Docker Desktop, Node.js 20.9+ with pnpm, and Python 3.11.
+
+```bash
+docker compose -f infra/docker/docker-compose.yml up -d   # OpenSearch, Postgres + pgvector
+pnpm install
+
+# Index the 15 bundled repositories (one-off; no GitHub token needed)
+cd services/ingestion-worker
+python -m venv .venv-full
+.venv-full/Scripts/pip install -r requirements-dev.txt     # on macOS/Linux: .venv-full/bin/pip
+.venv-full/Scripts/python -m src.cli
+cd ../..
+
+pnpm --filter api dev    # terminal 1: API on http://localhost:3001
+pnpm --filter web dev    # terminal 2: open http://localhost:3000
+```
+
+The full walkthrough (what each step does, what to try, how to check every feature, and
+troubleshooting) is in [`docs/try-it.md`](docs/try-it.md).
+
+## How it works
 
 ```
-┌─────────────┐     ┌──────────────┐     ┌────────────────────┐
-│  apps/web   │────▶│   apps/api   │────▶│  OpenSearch (BM25)  │
-│  (Next.js)  │     │  (NestJS)    │────▶│  Postgres+pgvector  │
-└─────────────┘     └──────┬───────┘     └────────────────────┘
-                            │                        ▲
-                            ▼                        │
-                        ┌───────┐           ┌─────────────────────┐
-                        │ Redis │           │ ingestion-worker     │
-                        │ cache │           │ (Python) — chunks,   │
-                        └───────┘           │ embeds, indexes repos│
-                                             └─────────────────────┘
+                    ┌──────────────┐  query   ┌──────────────────────────────────────────┐
+  browser ────────▶ │   apps/web   │ ───────▶ │                 apps/api                 │
+                    │   Next.js    │ ◀─────── │  NestJS: embed the query, run both       │
+                    └──────────────┘ results  │  retrievers in parallel, fuse, explain   │
+                                              └──────┬─────────────────────────┬─────────┘
+                                                     │ BM25                    │ cosine
+                                                     ▼                         ▼
+                                              ┌─────────────┐          ┌─────────────────┐
+                                              │ OpenSearch  │          │ Postgres +      │
+                                              │ code-aware  │          │ pgvector        │
+                                              │ keyword idx │          │ window vectors  │
+                                              └─────────────┘          └─────────────────┘
+                                                     ▲                         ▲
+                                                     └───────────┬─────────────┘
+                                                     ┌───────────┴─────────────┐
+                                    GitHub ────────▶ │ services/ingestion-     │
+                                    (archive)        │ worker (Python): chunk, │
+                                                     │ find definitions, embed │
+                                                     └─────────────────────────┘
 ```
 
 | Component | Stack | Responsibility |
 |---|---|---|
-| `apps/web` | Next.js, TypeScript, Tailwind | Search UI, filters, ranking-explanation badges |
-| `apps/api` | Node.js, NestJS, TypeScript | Query parsing, parallel retrieval, rank fusion, caching |
-| `services/ingestion-worker` | Python | Pulls repos via GitHub API, chunks code/docs, generates embeddings |
-| Lexical index | OpenSearch | BM25 keyword search |
-| Vector index | Postgres + pgvector | Semantic similarity search |
-| Cache | Redis | Query result cache, ingestion job queue *(planned)* |
-| `infra/terraform` | Terraform → Azure (AKS) | Modular IaC, mirrors production cloud-platform patterns *(planned)* |
-| `.github/workflows` | GitHub Actions | lint → typecheck → unit → integration → e2e → security scan → build → deploy |
+| `apps/web` | Next.js 16, React 19, Tailwind | Server-rendered search page, filters, "why it ranked here" bars |
+| `apps/api` | NestJS 11, TypeScript | Query validation, parallel retrieval, rank fusion, health and readiness |
+| `services/ingestion-worker` | Python | Downloads each repo as one archive, chunks code and docs, extracts defined names, embeds |
+| Keyword index | OpenSearch 2 | BM25 with a code-aware analyzer and a `defines` field |
+| Vector store | Postgres 16 + pgvector | 384-dimension embeddings (all-MiniLM-L6-v2), several windows per chunk |
+| CI | GitHub Actions | Lint, typecheck, unit, integration (real OpenSearch and Postgres), browser test, Gitleaks, CodeQL |
 
-## Ranking algorithm (the differentiator)
+The API embeds queries in-process with the same model the worker uses (its ONNX export), so no
+separate model server is needed.
 
-Final score for a candidate document is a weighted fusion of:
+## Ranking
 
-1. **Lexical score** — BM25 relevance from OpenSearch, normalized to [0, 1]
-2. **Semantic score** — cosine similarity between query embedding and document embedding
-3. **Popularity signal** — log-scaled repo star count
-4. **Recency decay** — exponential decay on last-commit timestamp
+Each candidate from either retriever gets four signals, each normalised to [0, 1]:
+
+1. **Keyword**: BM25 relevance from OpenSearch
+2. **Meaning**: cosine similarity between the query and the chunk's best-matching window
+3. **Popularity**: log-scaled repository stars
+4. **Recency**: exponential decay on the repository's last push
 
 ```
-final_score = w1*lexical + w2*semantic + w3*popularity + w4*recency
+score = 0.35 * keyword + 0.45 * meaning + 0.10 * popularity + 0.10 * recency
 ```
 
-Weights are configurable (`apps/api/src/ranking/`). How each signal is normalised, why
-the weights are what they are, the alternatives rejected (RRF, min-max) and the known
-limitations measured on real data: [`docs/ranking.md`](docs/ranking.md).
+How each signal is normalised, why the weights are what they are, and the alternatives that were
+measured and rejected (Reciprocal Rank Fusion, min-max scaling): [`docs/ranking.md`](docs/ranking.md).
 
-The two retrievers are tuned for code:
+## Search quality
 
-- **Keyword search knows where a name is defined.** Text is cut at every character that cannot be
-  part of an identifier, so `merge_contextvars(logger)` indexes the whole name, and `RateLimiter`
-  also matches "rate limiter". At index time the worker records the names each chunk *defines*
-  (`def`, `class`, `func`, `function`, `type`, ...), and the query rewards that chunk, so the
-  definition beats files that only call the function.
-- **Semantic search reads the whole chunk.** The embedding model reads 256 word-pieces and the typical
-  chunk is ~560, so each chunk is embedded as windows of whole lines and scores as its best window.
+60 labelled queries over the 15 bundled repositories: exact names (`HTTPAdapter`), how-to questions
+("show a progress bar") and paraphrases ("don't block the app when the log output is slow"). 36 are
+used for tuning; 24 are held out and scored once. The metric is nDCG@10 (1.0 = the ideal first page),
+with 95% bootstrap confidence intervals.
 
-## Search quality (measured, not eyeballed)
-
-60 labelled queries over 15 repos: exact names (`HTTPAdapter`), how-to questions ("show a progress
-bar") and paraphrases ("don't block the app when the log output is slow"). 36 were used for tuning, and
-24 were held out and scored once at the end. The metric is nDCG@10 (1.0 = the ideal first page), with
-95% bootstrap intervals. Method, every experiment (including the ones that failed) and known weaknesses:
-[`docs/ranking-evaluation.md`](docs/ranking-evaluation.md).
-
-| nDCG@10 | before tuning | after | change [95% interval] |
+| nDCG@10 | before tuning | now | change [95% interval] |
 |---|---|---|---|
 | Tuning queries (36) | 0.546 | **0.653** | +0.107 [+0.018, +0.202] |
 | **Held-out queries (24)** | 0.533 | **0.614** | **+0.081 [+0.016, +0.161]** |
 
-Exact-name queries on the held-out set: 0.937. Both gains came from retrieval; re-weighting the fusion
-formula and Reciprocal Rank Fusion were measured and did not help. A CI test fails any change that
-drops the score below 0.65. Open: on held-out queries hybrid does not yet beat keyword search alone
-(0.614 vs 0.628). Query-dependent weights are the next experiment.
+Exact-name queries on the held-out set score 0.937. A CI test fails any change that drops the
+tuning score below 0.65. Known weak spot: for some paraphrased questions, keyword search alone still
+does slightly better than the hybrid (0.628 vs 0.614 overall on held-out queries); query-aware
+weighting is on the roadmap. Method and every experiment, including the ones that failed:
+[`docs/ranking-evaluation.md`](docs/ranking-evaluation.md).
 
-## Local development
+## API
+
+| Endpoint | What it returns |
+|---|---|
+| `GET /search?q=&language=&repo=&limit=` | Fused results, each with `score` and a `breakdown` (signals, contributions, raw scores, which retrievers matched). `degraded` lists a retriever that was down. `limit` 1–100, default 10. |
+| `GET /search/facets` | Languages and repositories in the index, with chunk counts (fills the UI's filters) |
+| `GET /health` | Liveness: the process is up. Never checks dependencies. |
+| `GET /ready` | Readiness: OpenSearch, Postgres and the embedding model, each with a 5 s timeout. 503 with a report if any fails. |
+| `GET /search/lexical`, `GET /search/semantic` | Debug views of one retriever's raw results, same parameters |
+
+`language` is a file extension (`py`, `ts`, `go`, `md`); `repo` is `owner/name`. Invalid input
+returns 400. `/search` returns 502 only when both stores are down.
+
+## Configuration
+
+| Variable | Used by | Default (matches the Docker Compose file) |
+|---|---|---|
+| `PORT` | api | `3001` |
+| `OPENSEARCH_HOST` | api, worker | `http://localhost:9200` |
+| `OPENSEARCH_INDEX` | api, worker | `code_chunks` |
+| `POSTGRES_DSN` | api, worker | `postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch` |
+| `API_URL` | web (server-side only) | `http://localhost:3001` |
+| `GITHUB_TOKEN` | worker, optional | none: 60 GitHub requests an hour, and each repo costs 2 |
+
+The defaults are for local development only. The API validates its configuration at startup and
+refuses to start with a clear message if a value is malformed.
+
+## Indexed repositories
+
+Python: psf/requests, pallets/click, encode/httpx, hynek/structlog, kennethreitz/records.
+JavaScript/TypeScript: expressjs/express, sindresorhus/p-limit, colinhacks/zod,
+typestack/class-validator, typestack/class-transformer.
+Go: spf13/cobra, go-chi/chi, gorilla/mux, julienschmidt/httprouter, rs/zerolog.
+
+Add any public repository with `python -m src.cli --repo owner/name` (or list it in
+`services/ingestion-worker/config/repos.yaml`). `--dry-run` shows the file count and GitHub request
+cost first, without downloading anything.
+
+## Development
 
 ```bash
-docker compose -f infra/docker/docker-compose.yml up -d
-pnpm install
-pnpm --filter api dev
-pnpm --filter web dev
+pnpm lint; pnpm typecheck; pnpm test          # api + web unit tests, no services needed
+RUN_INTEGRATION=1 pnpm test                   # + real OpenSearch/Postgres and the real model
+pnpm --filter web e2e                         # browser test against a fake api
+pnpm --filter api eval                        # ranking quality on the labelled queries, offline
+cd services/ingestion-worker && python -m pytest tests -q
 ```
 
-## Status
+Design notes: [`docs/tech-stack.md`](docs/tech-stack.md) (every technology choice and its
+alternatives), [`docs/ranking.md`](docs/ranking.md), [`docs/ranking-evaluation.md`](docs/ranking-evaluation.md),
+[`docs/hosting-options.md`](docs/hosting-options.md).
 
-In progress. Built: ingestion pipeline (15-repo corpus, one archive download per repo, `--dry-run`
-quota check, `reindex`/`reembed` tools that rebuild either store from the stored chunks), lexical and
-semantic retrieval, rank fusion, `GET /search` (with graceful degradation), `GET /ready`, the web UI
-(search page with the "why it ranked here" breakdown, language/repo filters, a browser smoke test),
-and a ranking evaluation that drove the tuning above. CI runs unit, integration (real OpenSearch and
-pgvector) and browser tests, plus Gitleaks and CodeQL. Next: Docker images, a free public deployment
-(options compared in [`docs/hosting-options.md`](docs/hosting-options.md)), load-test numbers, then
-indexing any public repo on demand.
-Checklist and build order: `docs/roadmap.md`; current details:
-`CLAUDE.md`.
+## Roadmap
+
+- Docker images and a one-command stack
+- Public hosted instance
+- Index any public repository on demand from the UI, with job status
+- Incremental re-indexing: re-embed only changed files and drop deleted code
+- Approximate vector index (HNSW) for larger corpora
+- Query-aware weighting (keyword-heavy for names, meaning-heavy for sentences)
+- Result caching
+
+Build order and status: [`docs/roadmap.md`](docs/roadmap.md).
 
 ## License
 
-MIT
+[MIT](LICENSE)

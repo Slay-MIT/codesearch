@@ -67,7 +67,7 @@ good to about ±50%; infra items are the least predictable.
 
 | # | Item | Model | Est. time | Notes |
 |---|---|---|---|---|
-| 1–4 (done) | Web UI, corpus, CI, ranking evaluation + tuning | | done | **Resume-ready milestone reached 2026-12-19.** |
+| 1–4 (done) | Web UI, corpus, CI, ranking evaluation + tuning | | done | **Search-quality milestone reached 2026-12-19.** |
 | 5 | **Docker bundle**: Dockerfiles, full-stack Compose, image-build CI; measure api memory | Sonnet | 2.5–3.5 h | The memory number decides the hosting option. |
 | 6 | **Free public deploy** (`docs/hosting-options.md`) | **Opus** then Sonnet | 2–4 h | The user creates accounts; secrets never committed. |
 | 7 | k6 load test (p50/p95, cold vs warm) | Sonnet | ~1.5 h | |
@@ -81,7 +81,7 @@ something, so they're your call:
 
 1. **Stop at the milestone (items 1–4b) plus README polish, and treat cloud as phase 2.**
    About 14–19 h total and a strong, complete, tested project; no Azure deploy or
-   load-test numbers on the resume. Decide after the milestone.
+   load-test numbers in the README. Decide after the milestone.
 2. **Leaner Terraform** (one root module, in-cluster stores instead of separate
    networking/OpenSearch modules): saves about 2–3 h, but weakens the "modular IaC
    mirroring production" story that is the point of the cloud half.

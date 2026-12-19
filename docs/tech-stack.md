@@ -353,8 +353,8 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 | Vector index | pgvector **HNSW** | Semantic search scans every window today (~3 per chunk): fine at 12k, slow at hundreds of thousands. An HNSW index cannot serve the `GROUP BY`: take the nearest N windows first, then group. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
 | Dockerfiles | Multi-stage Docker builds | Kubernetes only runs images. Bake the embedding model into the api image to avoid a 90 MB download at pod start. |
-| Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code; mirrors the production cloud-platform work on your CV. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |
-| Load test | **k6** | Scriptable in JavaScript; gives p50/p95 numbers for a resume bullet. Measure cold vs warm separately. |
+| Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code that mirrors production cloud-platform patterns. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |
+| Load test | **k6** | Scriptable in JavaScript; gives p50/p95 latency numbers to publish in the README. Measure cold vs warm separately. |
 
 ## Hosting notes that come from the stack choices
 - The api holds an ONNX model in memory, so its pod memory request must be sized

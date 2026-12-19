@@ -1,169 +1,182 @@
-# Try it yourself — how CodeSearch works and how to poke at it
+# Run CodeSearch locally, end to end
 
-## What is going on (the 60-second version)
+This guide starts every piece on your machine, fills the search stores, and walks through a
+checklist that exercises every feature, so you can spot anything that behaves oddly. Commands are
+for Windows PowerShell; run them from the repo root (`D:\Coding\Projects\codesearch`) unless a step
+says otherwise.
 
-CodeSearch lets you search other people's open-source code. There are two halves:
+## What you will run
 
 ```
- INGESTION (Python, run by hand)               QUERY (NestJS API, always running)
- ───────────────────────────────               ──────────────────────────────────
- GitHub repo                                   you ──GET /search/lexical?q=...──▶ API
-   │ list + download files                                                         │
-   ▼                                                                               ▼
- chunk files (60-line windows / paragraphs)                          OpenSearch  (keyword / BM25 search)
-   │                                                                 ── later: Postgres+pgvector (meaning search)
-   ├─▶ embed each chunk -> 384 numbers (the "meaning")               ── later: fuse both + stars + recency
-   ▼
- write each chunk to BOTH stores (same id, so re-running is safe)
-   • OpenSearch  → "which chunks contain these words?"   (built, queryable now)
-   • Postgres    → "which chunks mean something similar?" (stored; API side not built yet)
+ browser ─▶ web (Next.js, :3000) ─▶ api (NestJS, :3001) ─┬─▶ OpenSearch (:9200)  keyword search
+                                                          └─▶ Postgres (:5432)    meaning search
+ ingestion worker (Python, run once) ─▶ fills both stores from GitHub
 ```
 
-**Today you can run the whole left side and query both halves of the right side** (keyword at
-`/search/lexical`, meaning at `/search/semantic`). The fusion of the two (the project's core
-idea) is `GET /search`; the web UI comes after that (`docs/roadmap.md`). The fusion maths has its
-own tests: `pnpm --filter api exec jest src/ranking`.
+- **OpenSearch** holds every chunk of code for keyword (BM25) search, plus the names each chunk defines.
+- **Postgres + pgvector** holds the same chunks and their embeddings (each long chunk is cut into
+  windows the model reads in full).
+- **The api** embeds your query, asks both stores in parallel, fuses the two lists and explains each score.
+- **The web app** renders the results on the server and never talks to the stores directly.
 
-Why two stores? Keyword search is exact (finds `RateLimiter` when you type that) but blind to
-meaning; semantic search finds "throttle requests" for a "rate limit" query but is fuzzy about
-exact names. Fusing both, plus repo stars and recency, is the differentiator.
+## 0. Prerequisites (once)
 
-## One-time setup
+| Tool | Version | Check with |
+|---|---|---|
+| Docker Desktop | running | `docker ps` |
+| Node.js | 20.9 or newer | `node -v` |
+| pnpm | 9 | `pnpm -v` |
+| Python | 3.11 | `python --version` |
 
 ```powershell
-# 1. Start the databases (OpenSearch, Postgres+pgvector, Redis). Needs Docker Desktop running.
-cd D:\Coding\Projects\codesearch
-docker compose -f infra/docker/docker-compose.yml up -d
-docker ps          # all three should say (healthy); OpenSearch takes ~30s
-
-# 2. Install API dependencies
 pnpm install
 ```
 
-## Put some code into the index (ingestion)
+## 1. Start the stores
 
-Needs the full Python environment (includes the embedding model; first run downloads ~90 MB).
+```powershell
+docker compose -f infra/docker/docker-compose.yml up -d
+docker ps        # wait until codesearch-opensearch and codesearch-postgres say (healthy), ~30 s
+```
+
+This also starts Redis, which nothing uses yet. Data lives in Docker volumes, so it survives
+`docker compose down` and restarts. (`down -v` deletes it.)
+
+## 2. Fill the stores (once)
+
+**On a new machine**, index the 15 bundled repositories. It needs no GitHub token and takes about
+10 minutes on a laptop CPU, almost all of it embedding:
 
 ```powershell
 cd services\ingestion-worker
 python -m venv .venv-full
-.venv-full\Scripts\pip install -r requirements-dev.txt     # slow once (torch)
-.venv-full\Scripts\python -m src.cli --repo psf/requests --max-files 5
+.venv-full\Scripts\pip install -r requirements-dev.txt     # slow once: downloads PyTorch (CPU)
+.venv-full\Scripts\python -m src.cli --dry-run              # optional: files and GitHub requests, nothing written
+.venv-full\Scripts\python -m src.cli                        # ends with "done: 15 repos, ..."
+cd ..\..
 ```
-You should end with `done: 1 repos, 5 files, 48 chunks`. `--max-files` keeps it small; drop it to
-index a whole repo. No GitHub token is needed: each repo costs 2 requests and GitHub allows 60 an
-hour without one. To index more than about 30 repos an hour, set `$env:GITHUB_TOKEN` (a token with
-**no scopes**; never commit it).
 
-**Before indexing the whole 15-repo corpus, check what it costs** (works in the lean venv,
-needs no Docker, downloads and writes nothing):
+Index one more public repository at any time with `--repo owner/name` (add `--max-files 20` for a
+quick test). Each repo costs 2 GitHub requests; without a token GitHub allows 60 an hour, and
+`$env:GITHUB_TOKEN` (a token with no scopes; never commit it) raises that.
+
+**If your stores were filled before 2026-12-19** (the machine this project was built on): the
+keyword index needs the new analyzer and the vectors need the new windows. Both are rebuilt from the
+chunks already stored, with no GitHub calls and nothing deleted:
 
 ```powershell
-.venv\Scripts\python -m src.cli --dry-run
+cd services\ingestion-worker
+.venv\Scripts\python -m src.reindex --source code_chunks --dest code_chunks_v2   # ~10 s
+.venv-full\Scripts\python -m src.reembed                                         # ~6 min
+cd ..\..
 ```
-It prints the files per repo (they drive embedding time) and compares the GitHub requests a real
-run needs (30 for 15 repos) with your remaining quota. Exit code 3 means the quota is too small:
-wait for the reset or set `$env:GITHUB_TOKEN`. The dry run itself also uses 2 requests per repo.
-`--repo OWNER/NAME` and `--max-files N` work with `--dry-run` too.
 
-## Run the API and open it
+The api must then read the new index: set `$env:OPENSEARCH_INDEX = "code_chunks_v2"` in the api's
+terminal (step 3) every time you open one. *This was done on 2026-12-19, so on that machine you only
+need the environment variable.*
+
+## 3. Start the api (terminal 1)
 
 ```powershell
-cd D:\Coding\Projects\codesearch
-pnpm --filter api build
-node apps/api/dist/main.js          # leave running; Ctrl+C to stop
+$env:OPENSEARCH_INDEX = "code_chunks_v2"   # only if your data was rebuilt as above
+pnpm --filter api dev                        # reloads on code changes; Ctrl+C to stop
 ```
 
-Open these in your browser (Firefox pretty-prints JSON):
+Wait for `embedding model ready (... ms)`. Then check:
 
-| URL | What you should see |
-|---|---|
-| <http://localhost:3001/health> | `{"status":"ok",...}` — the server is up (liveness; never checks dependencies) |
-| <http://localhost:3001/ready> | `{"ready":true,"checks":[opensearch, postgres, embedding-model]}`. The first call loads the model (~2 s), later calls are tens of ms. Stop Docker (or set `OPENSEARCH_HOST` to a dead port) and it returns **503** naming the failing check, while `/health` stays 200 |
-| <http://localhost:3001/search/lexical?q=session%20adapter&limit=3> | 3 chunks from psf/requests, each with `bm25` score, `stars`, `pushedAt` |
-| <http://localhost:3001/search/lexical?q=setup&language=py> | only `.py` files (`language` filter) |
-| <http://localhost:3001/search/lexical?q=requests&repo=psf/requests> | filter by repo |
-| <http://localhost:3001/search?q=how%20do%20I%20retry%20failed%20requests&limit=3> | **The real endpoint.** Fused results; each has `score` and a `breakdown` (`signals`, `contributions`, `raw`, `matchedBy`). `degraded` lists any retriever that was down |
-| <http://localhost:3001/search/lexical> | 400 `q is required` (input validation) |
-| <http://localhost:3001/search/semantic?q=how%20do%20I%20retry%20failed%20requests&limit=3> | nearest chunks by meaning, each with `similarity` (cosine, ~0–1). First query ~1 s (model load; the very first run also downloads ~90 MB), then tens of ms |
-| <http://localhost:3001/search/semantic?q=timeout&language=py> | same filters as lexical |
-| <http://localhost:3001/search/facets> | the languages and repos that exist in the index, with chunk counts, most common first (this fills the UI's dropdowns) |
+- <http://localhost:3001/health>: `{"status":"ok"}`. The process is up.
+- <http://localhost:3001/ready>: `"ready":true` with three checks (opensearch, postgres,
+  embedding-model). If it says 503, the report names what is missing.
 
-Things worth trying, and what they teach:
-- Search `RateLimiter`, then `rate limiter`: same hits — the code-aware analyzer splits
-  camelCase/snake_case. (The default analyzer would find nothing for the second.)
-- Search `request` vs `requests`: different counts. There is no stemming; that's a known
-  limitation, and exactly the gap the semantic half will cover.
-- Look at `bm25`: higher = better match *within this one query*; it is not a 0–1 score, which
-  is why fusion has to normalise it.
-- Search the same question on `/search/lexical` and `/search/semantic`. Semantic finds
-  paraphrases with no shared words, but on psf/requests it loves `HISTORY.md` (changelog prose
-  talks about everything). Neither side alone is good, which is the case for fusion.
+`pnpm --filter api build` then `node apps/api/dist/main.js` runs the production build instead.
 
-## Open the web UI
-
-With the api running as above (port 3001), in a second terminal:
+## 4. Start the web app (terminal 2)
 
 ```powershell
-cd D:\Coding\Projects\codesearch
-pnpm --filter web dev               # http://localhost:3000 ; Ctrl+C to stop
+pnpm --filter web dev        # http://localhost:3000
 ```
 
-Type a query and press Enter. What to look at:
-- The URL becomes `/?q=your+query`: every search is a shareable link, and Back works.
-- Each result shows its repo and file (a link to the exact lines on GitHub), the fused
-  `score`, stars, how long ago the repo was pushed, and which retrievers matched it.
-- **The four bars are the point of the project:** keyword, meaning, popularity, recency, each
-  sized by its share of the final score, biggest first. Hover a bar for the raw BM25 / cosine value.
-- Search `RateLimiter` (an exact identifier) and then `how do I retry failed requests` (a concept):
-  watch the keyword bar dominate the first and the meaning bar the second.
-- **Filters:** pick a language, type or pick a repo (the suggestions show chunk counts), press Search. The
-  URL gains `&language=ts&repo=...`; "clear filters" removes them. Try `RateLimiter` with language `go`
-  versus `ts`. If the api is down the filters disappear, but the search box still works.
-- Stop the api and search again: you get a clear "Search is unavailable" notice, not a crash.
-  If only one store is down you get the other side's results plus a yellow "Partial results" banner.
-- When the api starts it loads the embedding model in the background ("embedding model ready (… ms)"
-  in its log), so your first search does not wait for it.
-- The web app finds the api at `API_URL` (default `http://localhost:3001`):
-  `$env:API_URL="http://localhost:3011"; pnpm --filter web dev` to point it elsewhere.
+Open <http://localhost:3000>.
 
-## Run the browser test
+## 5. End-to-end checklist
 
-```powershell
-pnpm --filter web exec playwright install chromium   # once; ~170 MB into your user cache
-pnpm --filter web e2e                                # needs no Docker and none of your servers
-```
+Work through these in order. Each row says what should happen; anything else is worth noting.
 
-It builds the web app, starts a fake api on port 3101 and the app on 3100, and drives a real Chromium
-through search, filters and the two failure states. After a failure, `pnpm --filter web exec playwright
-show-trace <the trace.zip it names>` replays it.
+| # | Do this | You should see |
+|---|---|---|
+| 1 | Search `HTTPAdapter` | The `class HTTPAdapter(BaseAdapter)` chunk of `psf/requests` `adapters.py` first. The URL becomes `/?q=HTTPAdapter`. |
+| 2 | Search `merge_contextvars` | structlog's `contextvars.py`, where the function is defined, above its docs. |
+| 3 | Search `show a progress bar while a long task runs` | `click.progressbar`, its examples, and the httpx progress-bar guide. |
+| 4 | Search `don't block the app when the log output is slow` | structlog's logging best-practices page first, although it uses different words. |
+| 5 | Look at the four bars on any result | keyword, meaning, popularity, recency, sized by their share of the score, biggest first. Hover one for the raw BM25 or cosine value. |
+| 6 | Compare the bars for #1 and #4 | Keyword is the biggest bar on both. That is by design: BM25 is scaled so the best keyword hit of each query gets 1.0, while meaning keeps the raw cosine (a good match is 0.4 to 0.6), so it rarely fills its bar. `docs/ranking.md` explains why. |
+| 7 | Click a result's file link | GitHub opens at the chunk's lines. (Markdown files can be a few lines early; see known issues.) |
+| 8 | Pick language `go`, search `middleware` | Only `.go` files. The URL gains `&language=go`. |
+| 9 | Type or pick repo `go-chi/chi` | Only that repo. The suggestions show chunk counts. |
+| 10 | Click "clear filters" | Filters gone, same query. |
+| 11 | Press Back | The previous search and filters return (every search is a URL). |
+| 12 | Search a nonsense word like `qwxzv` | Still 10 results, matched by meaning only, with low scores (about 0.3, against 0.7+ for a good hit). A known issue, below. |
+| 13 | `docker stop codesearch-opensearch`, search again | Results from meaning search only, with a yellow "Partial results" banner. The filters disappear (they come from OpenSearch). <http://localhost:3001/ready> returns 503 naming opensearch. Then `docker start codesearch-opensearch`. |
+| 14 | Stop the api (Ctrl+C in terminal 1), search again | "Search is unavailable", not a crash. Start the api again. |
+| 15 | <http://localhost:3001/search?q=> | 400 `q is required`. |
+| 16 | <http://localhost:3001/search?q=retry&limit=3> | JSON with 3 results; each has `score` and a `breakdown` (`signals`, `contributions`, `raw`, `matchedBy`). |
+| 17 | <http://localhost:3001/search/lexical?q=retry> and `/search/semantic?q=retry` | Each retriever's raw list: `bm25` scores vs cosine `similarity`. Useful when a result looks wrong. |
 
-## Look at the data directly
+### Known issues (no need to report these)
 
-- OpenSearch: <http://localhost:9200/code_chunks/_count> and
-  <http://localhost:9200/code_chunks/_search?q=content:session&size=1&pretty>
-- Postgres: `docker exec -it codesearch-postgres psql -U codesearch -c "select repo, path, stars, pushed_at from code_chunks limit 5;"`
+- **Markdown line numbers** can be a few lines early when a file has several blank lines in a row,
+  so the GitHub link lands slightly above the text. A fix is on the roadmap.
+- **No stemming:** `request` and `requests` are different words to keyword search. Meaning search
+  usually covers the gap.
+- **There is never "no results".** Meaning search always returns the closest chunks, however far
+  they are, so gibberish still fills a page with low-scoring, meaning-only matches. A minimum-similarity
+  cut-off is on the roadmap; it needs measuring first, because a cut-off set too high would also hide
+  correct answers to paraphrased questions.
+- **Paraphrased questions are the weakest query type.** Ranking quality is measured on 60 labelled
+  queries (`docs/ranking-evaluation.md`); paraphrases score lowest.
+- **zod and Markdown are over-represented:** zod alone is about a third of the chunks, and docs a
+  quarter, so they appear often for broad queries.
+- **Nothing is deleted on re-index:** code removed from a repository stays searchable until a
+  full rebuild.
+- **The corpus is fixed** to the repositories you indexed; adding one from the UI is on the roadmap.
+
+### When something looks wrong
+
+Note the query, the filters (or just copy the URL), what you expected and what you got. Then open
+the same query on `/search/lexical` and `/search/semantic`: if the right chunk is missing from both,
+retrieval missed it; if it is in one of them but ranks low after fusion, it is a ranking problem. Both
+are useful to know.
 
 ## Run the tests
 
 ```powershell
-# API: unit + endpoint tests (no databases needed)
-pnpm lint; pnpm typecheck; pnpm test
-
-# API + Python "integration" tests = the real OpenSearch/Postgres from Docker,
-# plus the real embedding model (checks it matches the Python vectors)
-$env:RUN_INTEGRATION="1"
-pnpm test
-cd services\ingestion-worker; .venv\Scripts\python -m pytest tests -q   # lean venv, no torch
+pnpm lint; pnpm typecheck; pnpm test                 # api + web unit tests, no services needed
+$env:RUN_INTEGRATION="1"; pnpm test                  # + real OpenSearch/Postgres and the real model
+Remove-Item Env:RUN_INTEGRATION
+pnpm --filter web exec playwright install chromium   # once, ~170 MB
+pnpm --filter web e2e                                # browser test: real Chromium, fake api, no Docker
+pnpm --filter api eval                               # ranking quality on the labelled queries
+cd services\ingestion-worker; .venv\Scripts\python -m pytest tests -q   # lean venv, no PyTorch
 ```
-Unit tests use fakes (fast, run anywhere, e.g. in CI); integration tests use the real
-services and clean up after themselves, so they're safe to run against your dev data.
+
+The lean worker venv (`.venv`, no PyTorch) comes from
+`python -m venv .venv; .venv\Scripts\pip install -r requirements-integration.txt`.
+Integration tests use their own index and repo names and clean up, so they are safe to run against
+your data.
+
+## Look at the data directly
+
+- OpenSearch: <http://localhost:9200/_cat/indices?v> lists the indexes and their chunk counts.
+- Postgres:
+  `docker exec -it codesearch-postgres psql -U codesearch -c "select repo, count(*) from code_chunks group by repo order by 2 desc;"`
 
 ## Troubleshooting
 
-- `pnpm` / `python` / `docker` "not recognized": the folder is missing from your *User* PATH
-  (see `D:\Coding\.claude\CLAUDE.md`), or VS Code needs a full quit + relaunch to pick up PATH changes.
-- API won't start with `EADDRINUSE`: something is already on port 3001 — stop the old server
-  (`Get-NetTCPConnection -LocalPort 3001` shows the pid; `Stop-Process -Id <pid>`).
-- API returns 502 "OpenSearch unreachable": the containers aren't up (`docker ps`).
-- Empty results: nothing ingested yet, or the word isn't in the indexed chunks.
+| Symptom | Fix |
+|---|---|
+| `pnpm`, `python` or `docker` "not recognized" | The folder is missing from your user PATH, or VS Code needs a full restart to see a PATH change. |
+| api exits with `EADDRINUSE` | Something already uses port 3001: `Get-NetTCPConnection -LocalPort 3001` shows the process id, `Stop-Process -Id <id>` stops it. |
+| `/ready` is 503 for opensearch | Containers not up (`docker ps`), or the index does not exist yet (step 2), or `OPENSEARCH_INDEX` points at the wrong index. |
+| Results come only from keyword search | The vectors are missing (`/search/semantic` returns nothing): run `src.reembed` (step 2). |
+| Search works but filters are empty | The api cannot read facets from OpenSearch; check `/ready`. |
+| The first search after starting the api is slow | The model loads in the background at start-up; wait for `embedding model ready`. |
