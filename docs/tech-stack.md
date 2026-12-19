@@ -344,6 +344,50 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 
 ---
 
+## Item: Docker bundle *(built)*: multi-stage Dockerfiles + Compose profiles
+
+**What:** one image per deployable piece, and one Compose file that runs the whole product.
+
+| Image | Base | Build | Size | Memory (measured) |
+|---|---|---|---|---|
+| `apps/api/Dockerfile` | `node:20-bookworm-slim` | pnpm install → `tsc` → `pnpm deploy --prod` → bake the model | 618 MB | 231 MiB idle, 262 MiB after 100 searches, 279 MiB peak at 20 concurrent |
+| `apps/web/Dockerfile` | `node:20-bookworm-slim` | `next build` with `output: "standalone"` → copy the traced server only | 367 MB | 30–37 MiB |
+| `services/ingestion-worker/Dockerfile` | `python:3.11-slim` | CPU-only PyTorch → requirements → bake the model | 528 MB | batch job: indexed p-limit (7 files, 30 chunks) in 27 s, model load included |
+
+`infra/docker/docker-compose.yml`: no profile = the stores only (unchanged, for `pnpm dev`);
+`--profile app` adds api + web; `--profile worker` adds the worker, run on demand. CI's `docker-stack`
+job builds all three and runs them end to end (index a small repo, search through the api and the web).
+
+**Why these choices:**
+- **Multi-stage builds:** compilers, dev dependencies and the package manager stay in the build stage;
+  the runtime stage gets only what runs. `pnpm deploy --prod` writes a self-contained copy of the api
+  with production dependencies only.
+- **Bake the model into both images:** a container then starts without downloading 90 MB and needs no
+  access to Hugging Face. Verified: with networking disabled, the api image embeds queries and matches
+  the Python worker's vectors at cosine 1.000000 on the parity fixture.
+- **Trim what Node never loads:** onnxruntime-node ships binaries for every OS (288 MB installed); the
+  image keeps its own (45 MB). `onnxruntime-web` (140 MB) is transformers.js's *browser* runtime.
+  `ONNXRUNTIME_NODE_INSTALL=skip` stops the install script downloading the CUDA build on Linux, which
+  made the first build take over 10 minutes. Together: 824 MB → 618 MB, and the api's `node_modules`
+  (model included) is 201 MB, under Vercel's 250 MB function limit.
+- **Next.js standalone output, only in Docker** (`NEXT_STANDALONE=true`): the image needs no
+  `pnpm install`. Local builds keep the default output, so `next start` and the Playwright test are
+  unchanged, and Windows never needs symlink privileges.
+- **Readiness in Compose:** the api's health check calls `/ready` (stores + model), so `docker compose
+  up --wait` returns only when search works. Kubernetes would use `/health` for liveness, `/ready` for
+  readiness.
+- **Non-root:** the Node images run as `node`, the worker as its own user.
+
+**Alternatives considered:**
+- *Alpine base images:* smaller, but onnxruntime-node ships glibc binaries only; Debian slim avoids
+  musl incompatibilities.
+- *Distroless runtime images:* smaller attack surface, but no shell for debugging while the product is
+  young. Worth revisiting before a production deploy.
+- *Downloading the model at container start:* smaller images, but slow cold starts and a runtime
+  dependency on Hugging Face.
+- *One image for everything:* simpler, but the api and web scale and deploy independently, and the
+  worker's PyTorch would bloat the api.
+
 ## Items still to build *(planned; choices are current plans)*
 
 | Item | Planned stack | Why / notes |
@@ -352,7 +396,6 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
 | Keep it fresh | Content hashes per file, scheduled job | Re-embed only what changed and delete what is gone. |
 | Vector index | pgvector **HNSW** | Semantic search scans every window today (~3 per chunk): fine at 12k, slow at hundreds of thousands. An HNSW index cannot serve the `GROUP BY`: take the nearest N windows first, then group. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
-| Dockerfiles | Multi-stage Docker builds | Kubernetes only runs images. Bake the embedding model into the api image to avoid a 90 MB download at pod start. |
 | Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code that mirrors production cloud-platform patterns. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |
 | Load test | **k6** | Scriptable in JavaScript; gives p50/p95 latency numbers to publish in the README. Measure cold vs warm separately. |
 

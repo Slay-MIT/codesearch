@@ -73,10 +73,18 @@ The web UI bundle is done.
 
 CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
 integration tests, **api integration tests** (all 219 api tests, real OpenSearch + pgvector, model
-cached), **Playwright e2e** (browser cached, report uploaded on failure), and Gitleaks + CodeQL.
+cached), **Playwright e2e** (browser cached, report uploaded on failure), **docker-stack** (builds the
+three images, the worker image indexes p-limit into empty stores, then the api and web images must
+answer a search), and Gitleaks + CodeQL.
 
-**Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache; Docker
-images; hosting (options researched: `docs/hosting-options.md`); Terraform.
+Docker (built 2026-12-19): `apps/api/Dockerfile` (model baked in, 618 MB, **231 MiB idle / 279 MiB
+peak** at 20 concurrent searches), `apps/web/Dockerfile` (Next standalone, 367 MB, ~35 MiB),
+`services/ingestion-worker/Dockerfile` (CPU PyTorch, model baked in; entrypoint `python -m`, default
+`src.cli`). `infra/docker/docker-compose.yml`: no profile = stores only; `--profile app` = api + web;
+`--profile worker` = the worker, run on demand.
+
+**Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache;
+hosting (options researched: `docs/hosting-options.md`; the api fits a 512 MB instance); Terraform.
 
 ## Local dev commands
 
@@ -111,6 +119,12 @@ pnpm --filter web dev      # terminal 2: localhost:3000
 pnpm --filter web build; pnpm --filter web start   # production build on :3000
 pnpm --filter web exec playwright install chromium   # once (~170 MB, user cache)
 pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fake api, no Docker
+
+# Docker (from repo root). On the dev machine set $env:OPENSEARCH_INDEX="code_chunks_v2" first.
+docker compose -f infra/docker/docker-compose.yml --profile app up -d --build --wait   # api :3001, web :3000
+docker compose -f infra/docker/docker-compose.yml --profile worker run --rm worker src.cli --repo owner/name
+docker compose -f infra/docker/docker-compose.yml --profile app rm -sf api web          # stop the app, keep stores
+docker stats --no-stream                                                                 # memory per container
 ```
 
 ## Rules specific to this project
@@ -118,6 +132,14 @@ pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fa
 - README and docs present CodeSearch as a usable product (features, quick start, API, configuration,
   roadmap as product direction). No portfolio, resume or recruiter framing in anything committed.
   Every claim in the README must be checked against the running stack or a test.
+- Docker images: build contexts are the repo root (api, web; `.dockerignore` keeps out everything but
+  manifests and the two apps) and `services/ingestion-worker` (its own `.dockerignore`). A new
+  workspace package means a new `COPY <pkg>/package.json` in **both** Node Dockerfiles (frozen-lockfile
+  checks all manifests). Keep `ONNXRUNTIME_NODE_INSTALL=skip` (else Linux installs download the CUDA
+  build). The api image deletes packages Node never loads (`onnxruntime-web`, musl libvips) and other
+  OSes' ONNX binaries. `infra/docker/check-embedding-parity.js` proves the image still embeds offline
+  and matches the Python vectors (CI's docker-stack job runs it; the command is in the file's header).
+  `NEXT_STANDALONE=true` only in the web Dockerfile; local builds keep the default output.
 - `opensearch-py`, `psycopg2`, `sentence-transformers` imports in `src/*.py`
   stay lazy (inside `__init__`/functions) so unit tests never need torch/a DB.
 - Requirements layering: `requirements-test.txt` (unit, lean) ⊂

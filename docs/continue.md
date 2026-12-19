@@ -13,26 +13,26 @@ then `CLAUDE.md` and `docs/roadmap.md`.
 
 ## State on 2026-12-19 (verify; don't trust)
 
-- `main` = everything merged through the ranking-tuning PR (branch `feat/ranking-tuning`).
+- `main` = everything merged through the Docker bundle PR (branch `feat/docker-bundle`).
 - Tests: api **192 unit + 27 integration**, worker **153 unit + 15 integration**, web **64** + 1
-  Playwright test; lint and typecheck clean; CI green.
+  Playwright test; lint and typecheck clean (TypeScript 5.9 and the editor's 6.0); CI green, including
+  the `docker-stack` job.
 - **Built:** ingestion (archive download, chunk, `defines` names, window embeddings, dual write, CLI,
   `src.reindex`, `src.reembed`); api (`/search` with fusion and degraded mode, `/search/facets`,
   `/health`, `/ready`, in-process embedding model); web UI with filters; ranking evaluation and tuning
-  (nDCG@10 dev 0.546 → 0.653, held-out 0.533 → 0.614).
-- **Local dev stores are stale** until rebuilt once (no GitHub; commands in `CLAUDE.md` → dev commands):
-  `src.reindex` into `code_chunks_v2` and set `OPENSEARCH_INDEX=code_chunks_v2`, then `src.reembed`.
-  Until then semantic search returns nothing locally. The evaluation stores are already rebuilt
-  (`code_chunks_eval_v3`, `codesearch_eval` with `chunk_windows`).
-- **Not built:** Docker images, public deploy (free options: `docs/hosting-options.md`), k6 numbers,
-  README polish; later: markdown line-number fix, query-dependent weights, Redis, on-demand indexing.
+  (nDCG@10 dev 0.546 → 0.653, held-out 0.533 → 0.614); Docker images + Compose for the whole stack
+  (api 279 MiB peak: fits a 512 MB free instance).
+- **Local dev stores rebuilt 2026-12-19:** keyword index `code_chunks_v2` (set
+  `OPENSEARCH_INDEX=code_chunks_v2` for the api, also before `docker compose`), `chunk_windows` filled.
+  The old `code_chunks` index is kept, unused.
+- **Not built:** public deploy (`docs/hosting-options.md`, option 1), k6 numbers, README polish (GIF);
+  then: relevance cut-off, markdown line-number fix, query-dependent weights, Redis, on-demand indexing.
 
 ## Session-start checks (about 5 minutes)
 
 ```powershell
 cd D:\Coding\Projects\codesearch
-git status                     # expect docs/try-it.md modified by a markdown formatter (not our content)
-git checkout docs/try-it.md    # discard that formatter rewrite (decide first if you want it)
+git status                     # a markdown formatter may have rewritten docs/try-it.md: discard with git checkout
 git switch main; git pull
 docker compose -f infra/docker/docker-compose.yml up -d    # needs Docker Desktop running
 docker ps                      # postgres / opensearch / redis all (healthy)
@@ -68,7 +68,7 @@ good to about ±50%; infra items are the least predictable.
 | # | Item | Model | Est. time | Notes |
 |---|---|---|---|---|
 | 1–4 (done) | Web UI, corpus, CI, ranking evaluation + tuning | | done | **Search-quality milestone reached 2026-12-19.** |
-| 5 | **Docker bundle**: Dockerfiles, full-stack Compose, image-build CI; measure api memory | Sonnet | 2.5–3.5 h | The memory number decides the hosting option. |
+| 5 (done) | Docker bundle | | done | api 279 MiB peak: fits 512 MB. |
 | 6 | **Free public deploy** (`docs/hosting-options.md`) | **Opus** then Sonnet | 2–4 h | The user creates accounts; secrets never committed. |
 | 7 | k6 load test (p50/p95, cold vs warm) | Sonnet | ~1.5 h | |
 | 8 | README polish (diagram, numbers, GIF) | Sonnet | ~2 h | |

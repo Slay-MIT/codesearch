@@ -19,6 +19,29 @@ says otherwise.
 - **The api** embeds your query, asks both stores in parallel, fuses the two lists and explains each score.
 - **The web app** renders the results on the server and never talks to the stores directly.
 
+## The short way: everything in Docker
+
+If you only want to use CodeSearch (not change its code), Docker Desktop is all you need:
+
+```powershell
+# 1. Index the 15 bundled repositories (once; ~10 min). Also starts OpenSearch and Postgres.
+docker compose -f infra/docker/docker-compose.yml --profile worker run --rm worker
+# 2. Build and start the api and the web app; returns when search is ready
+docker compose -f infra/docker/docker-compose.yml --profile app up -d --build --wait
+```
+
+Open <http://localhost:3000> and go to the checklist in step 5. Other worker commands:
+`... --profile worker run --rm worker src.cli --repo owner/name` (one more repository),
+`... run --rm worker src.cli --dry-run` (cost check). Stop the app with
+`docker compose -f infra/docker/docker-compose.yml --profile app stop api web`; the stores keep running.
+
+**On a machine whose data was rebuilt into `code_chunks_v2`** (see step 2 below), skip the worker
+and point the api at that index first: `$env:OPENSEARCH_INDEX = "code_chunks_v2"`, then run command 2.
+Compose reads the variable from your shell. The containers use ports 3000 and 3001, so stop
+`pnpm dev` servers first.
+
+The rest of this guide runs each piece from source, which is what you want when changing code.
+
 ## 0. Prerequisites (once)
 
 | Tool | Version | Check with |
