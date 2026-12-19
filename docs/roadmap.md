@@ -34,15 +34,29 @@ by typing queries into a real page instead of editing URLs. Merged steps are mar
   - [x] Slice 2 (2026-12-07): real ingestion with a `GITHUB_TOKEN`: **15 repos, 981 files, 3914 chunks, 8.4 min**, exit 0, no errors (2 files skipped as empty). OpenSearch and pgvector hold the same 3914 chunks over the same 15 repos. Chunks per repo: zod 1403, click 472, httpx 299, structlog 282, class-validator 228, zerolog 220, cobra 205, express 194, requests 183, chi 179, class-transformer 100, mux 63, httprouter 38, p-limit 30, records 18. By language: ts 1374, md 983, py 804, go 551, js 145, tsx 57. **For the ranking evaluation:** zod is 36% of the corpus and markdown is 25%, so expect both to dominate results until tuned.
 - [x] `services/ingestion-worker`: **archive downloads** **S**. Each repo is fetched as one archive (`GET /repos/{o}/{n}/tarball`) instead of one request per file: **2 requests per repo, so the 15-repo corpus costs 30 instead of 1013 and no longer needs a `GITHUB_TOKEN`**. Verified without a token against the indexed corpus: 14 of 15 repos give identical chunks; zod gives 15 fewer because two symlinks (`README.md`, `CLAUDE.md`) are no longer indexed as duplicates of their targets. Those 15 stay in the dev index until it is rebuilt or pruning exists (see "Grow the corpus").
 - [x] **CI bundle** **S** (2026-12-08). Two new CI jobs. `api-integration-tests` runs the api's integration specs against OpenSearch and pgvector service containers (CI now runs all **200** api tests, it ran 175 before) and caches the ~90 MB model. `e2e-tests` runs the Playwright test (browser cached; HTML report uploaded on failure). Verified on the PR: both caches missed on the first run and hit on a re-run. The Postgres schema needed no extra step, because the specs apply the committed fixture themselves. Also fixed the root `test:e2e` script, which pointed at a script that did not exist.
-- [ ] **Ranking evaluation + tuning** **O then S**. Method, baseline, experiments and decision rule: `docs/ranking-evaluation.md`. *Resume-ready milestone after this item.*
+- [x] **Ranking evaluation + tuning** **O then S**. Method, baseline, experiments and decision rule: `docs/ranking-evaluation.md`. *Resume-ready milestone after this item.*
   - [x] Slice 1 (2026-12-08, Opus): 60 labelled queries (36 dev, 24 held-out test) plus 8 with no answer, a frozen capture of both retrievers' hits, offline scoring (`pnpm --filter api eval`), and a quality floor in the unit tests. Measured on a clean corpus in separate stores (3,900 chunks). Labels then reviewed by ChatGPT and checked against the source. Baseline nDCG@10 **0.546**, against 0.527 for keyword search alone: not a clear win yet. No ranking change was made.
-  - [ ] Slice 2 **S**: run the experiments in the order listed there, adopt only what passes the decision rule, then score the test split once and update `docs/ranking.md`.
-- [ ] `services/ingestion-worker`: **fix markdown line numbers** **S**. `chunk_markdown` loses lines when a file has several blank lines in a row (a heading on line 7 was reported as line 3), so some GitHub links land in the wrong place. Line numbers are part of the chunk id, so this needs a rebuilt index and a new evaluation capture: do it after the tuning slice.
+  - [x] Slice 2 (2026-12-19, Opus): **dev 0.546 → 0.653, held-out test 0.533 → 0.614**, both with intervals above 0. Re-weighting and RRF did nothing, so the work moved to the retrievers, found by checking where each answer sat in each list. Keyword: the tokenizer cut at whitespace only (whole names never indexed from code), and a new `defines` field rewards the chunk that defines the searched name. Semantic: the model read only the first 256 of a median 558 word-pieces, so chunks are embedded as windows and score as their best one (bge-small was screened and lost). New tools: `src.reindex`, `src.reembed`. Weights unchanged. The test split is now spent.
+
+## Next: fast path to a public demo
+
+(Reordered 2026-12-19: the goal is a resume-ready project quickly. Hosting must cost nothing for now:
+free options were researched in `docs/hosting-options.md`.)
+
+- [ ] **Docker bundle** **S**. Dockerfiles for api, web and worker (bake the embedding model into the api image) + Compose for the whole stack + the image-build CI job. **Measure the api's memory**: it decides whether a 512 MB free instance can run it. *`/ready` is already built: point the readiness probe at it; `/health` stays the liveness probe.*
+- [ ] **Free public deploy** **O then S**. Pick from `docs/hosting-options.md` once the api's memory is known: Neon (Postgres + pgvector) + Aiven (OpenSearch) + Render (web, api) if it fits; otherwise one VM on a cloud trial. Rebuild the corpus there with the worker. The user creates the accounts (cards, sign-ups); never commit their secrets.
+- [ ] k6 load test, capture p50/p95 latency numbers for resume bullet **S** (measure cold and warm separately)
+- [ ] Final README polish (architecture diagram, benchmark numbers, GIF demo) **S**
+
+## Then: quality
+
+- [ ] `services/ingestion-worker`: **fix markdown line numbers** **S**. `chunk_markdown` loses lines when a file has several blank lines in a row (a heading on line 7 was reported as line 3), so some GitHub links land in the wrong place. Line numbers are part of the chunk id, so this needs a rebuilt index and a new evaluation capture.
+- [ ] **Query-dependent weights** **O**. On held-out queries keyword search alone (0.628) still edges out hybrid (0.614), and semantic alone wins on paraphrases. Try keyword-heavy weights for a single identifier and semantic-heavier ones for a sentence. Write new held-out queries first: the test split was used on 2026-12-19.
 - [ ] `apps/api`: Redis caching layer **S**. Key = query + filters + limit + weights version; short TTL; fail open if Redis is down.
 
 ## Grow the corpus: index any public repo on demand
 
-(Added 2026-12-07. A fixed repo list is too small for a lasting product. Storage is not the limit:
+(Added 2026-12-07; moved after the public demo on 2026-12-19. A fixed repo list is too small for a lasting product. Storage is not the limit:
 15 repos take 18 MB across both stores, so 1,000 similar repos would be roughly 1.2 GB before the
 vector index. Embedding time is: about 9 hours for 1,000 repos on a laptop CPU. Comes after the
 ranking evaluation, which needs a corpus that does not change, and before Docker/Terraform, because
@@ -50,16 +64,15 @@ the queue and worker change what gets deployed.)
 
 - [ ] **On-demand indexing** **O then S**. A user enters `owner/repo`; the api queues a job in Redis, a long-running worker indexes it, and the UI shows its status until it is searchable. Design first: job states, retries, duplicate requests for the same repo, and abuse limits (requests per client, files and chunks per repo, *decompressed* archive size; today only the 200 MB download is capped).
 - [ ] **Keep it fresh** **S**. Scheduled re-index that embeds only changed files (compare content hashes) and deletes chunks of files that changed, shrank or disappeared, in both stores. Today nothing is ever deleted, so removed code stays searchable.
-- [ ] **Vector index** **S**. Add an HNSW index in pgvector; today every semantic query compares against every chunk. Measure latency and recall against the exact scan, including with language/repo filters (an approximate index can return too few rows when a filter is selective).
+- [ ] **Vector index** **S**. Add an HNSW index in pgvector; today every semantic query compares against every window (~3 per chunk). An HNSW index cannot serve the `GROUP BY` over windows: take the nearest N windows first, then group. Measure latency and recall against the exact scan, including with language/repo filters (an approximate index can return too few rows when a filter is selective).
 
-## Ship it
+## Later: the Azure/AKS showcase
 
-- [ ] **Docker bundle** **S**. Dockerfiles for api, web and worker (bake the embedding model into the api image; size pod memory for it) + the `/ready` endpoint + the image-build CI job. *`/ready` is already built (PR #11): `GET /ready` checks the OpenSearch index, Postgres and warms the embedding model, 503 + per-check report on failure, Redis deliberately excluded. Point the pod readiness probe at it; `/health` stays the liveness probe.*
+(Optional. Azure's free credit is $200 for 30 days, so this is a one-day demo, not hosting.)
+
 - [ ] Decide OpenSearch hosting (in-cluster vs managed) and how the ingestion worker runs (always-on Deployment vs scaled from the queue length). Decide **before** Terraform; it drives cost and module design **O**
 - [ ] Terraform: networking + AKS + OpenSearch modules **O**. Validate with `terraform plan` before touching Azure.
 - [ ] **Deploy bundle**: deploy to Azure (start the free-credit clock only when Terraform plans cleanly), capture demo recording + screenshots, then `terraform destroy` the same day and document reproduction steps in the README **O** for debugging, **S** for docs
-- [ ] k6 load test, capture p50/p95 latency numbers for resume bullet **S** (measure cold and warm separately)
-- [ ] Final README polish (architecture diagram, benchmark numbers, GIF demo) **S**
 
 ## Stretch (only if time)
 

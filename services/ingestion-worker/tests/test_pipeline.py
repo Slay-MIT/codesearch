@@ -37,9 +37,9 @@ class FakeEmbedder:
     def __init__(self):
         self.calls = []
 
-    def embed(self, texts):
+    def embed_windows(self, texts):
         self.calls.append(list(texts))
-        return [[0.0, 1.0] for _ in texts]
+        return [[[0.0, 1.0]] for _ in texts]  # one window per chunk
 
 
 class FakeLexical:
@@ -55,9 +55,9 @@ class FakeVector:
     def __init__(self):
         self.batches = []
 
-    def upsert(self, records, embeddings):
-        assert len(records) == len(embeddings)
-        self.batches.append((list(records), list(embeddings)))
+    def upsert(self, records, window_embeddings):
+        assert len(records) == len(window_embeddings)
+        self.batches.append((list(records), list(window_embeddings)))
         return len(records)
 
 
@@ -182,7 +182,7 @@ def test_only_repos_filter_and_max_files():
 
 def test_embedder_length_mismatch_raises():
     class BadEmbedder:
-        def embed(self, texts):
+        def embed_windows(self, texts):
             return []
 
     fetcher = FakeFetcher({"a/b": ["x.py"]}, {"a/b/x.py": "x = 1"})

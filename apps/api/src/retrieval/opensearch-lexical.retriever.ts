@@ -10,6 +10,11 @@ const REQUEST_TIMEOUT_MS = 5000;
  * - `match` on `content` is analysed with the field's *search_analyzer* (set in
  *   the index mapping by the ingestion worker), so "rate limiter" finds
  *   `RateLimiter` and `retry_with_backoff` — we must NOT re-analyse here.
+ * - `defines` (names the chunk defines, extracted at index time) is a `should`:
+ *   optional, it only adds score. Without it, a file calling `discriminatedUnion(`
+ *   thirty times outranks the one chunk that defines it. It matches whole names only,
+ *   so it is silent for prose queries, and on an index built before the field
+ *   existed it matches nothing rather than failing.
  * - Filters go in `bool.filter`: exact-match, cached, and (unlike `must`) they
  *   don't contribute to the BM25 score.
  */
@@ -24,7 +29,13 @@ export function buildLexicalQuery(query: string, filters: SearchFilters, limit: 
     _source: [
       "repo", "path", "language", "start_line", "end_line", "content", "stars", "pushed_at",
     ],
-    query: { bool: { must: [{ match: { content: { query } } }], filter } },
+    query: {
+      bool: {
+        must: [{ match: { content: { query } } }],
+        should: [{ match: { defines: { query, operator: "and" } } }],
+        filter,
+      },
+    },
   };
 }
 

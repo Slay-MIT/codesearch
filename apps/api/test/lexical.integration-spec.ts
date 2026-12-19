@@ -17,6 +17,9 @@ const DOCS = [
   { id: "1", repo: "o/py-lib", path: "retry.py", language: "py", content: "def retry_with_backoff(fn): pass", stars: 900, pushed_at: "2026-12-01T00:00:00Z" },
   { id: "2", repo: "o/ts-lib", path: "limits.ts", language: "ts", content: "export class RateLimiter {}", stars: 5, pushed_at: "2020-01-01T00:00:00Z" },
   { id: "3", repo: "o/py-lib", path: "plain.py", language: "py", content: "print('hello world')" }, // legacy: no metadata
+  // `defines` as the worker writes it (src/symbols.py): the definition, and a chunk that only uses it
+  { id: "4", repo: "o/defs", path: "session.py", language: "py", content: "class Session:\n    def send(self, request):\n        return self.adapter.send(request)", defines: ["Session", "send"] },
+  { id: "5", repo: "o/defs", path: "client.py", language: "py", content: "session.send(a)\nsession.send(b)\nsession.send(c)", defines: [] },
 ];
 
 run("OpenSearchLexicalRetriever (live OpenSearch)", () => {
@@ -49,6 +52,12 @@ run("OpenSearchLexicalRetriever (live OpenSearch)", () => {
     expect(hits[0].bm25).toBeGreaterThan(0);
   });
 
+  it("ranks the chunk that defines a name above one that only calls it", async () => {
+    // client.py says `send` three times and would win on keyword counts alone
+    const hits = await retriever.search("send", { repo: "o/defs" }, 5);
+    expect(hits.map((h) => h.path)).toEqual(["session.py", "client.py"]);
+  });
+
   it("maps ranking metadata, and tolerates a chunk that has none", async () => {
     const [withMeta] = await retriever.search("retry_with_backoff", {}, 1);
     expect(withMeta).toMatchObject({ chunkId: "1", stars: 900, repo: "o/py-lib", startLine: 1, endLine: 3 });
@@ -66,8 +75,9 @@ run("OpenSearchLexicalRetriever (live OpenSearch)", () => {
 
   it("lists the languages and repos that exist, most common first", async () => {
     const facets = await new OpenSearchFacetSource(HOST, index).facets();
-    expect(facets.languages).toEqual([{ value: "py", count: 2 }, { value: "ts", count: 1 }]);
-    expect(facets.repos).toEqual([{ value: "o/py-lib", count: 2 }, { value: "o/ts-lib", count: 1 }]);
+    expect(facets.languages).toEqual([{ value: "py", count: 4 }, { value: "ts", count: 1 }]);
+    // equal counts are ordered by name (OpenSearch terms aggregation)
+    expect(facets.repos).toEqual([{ value: "o/defs", count: 2 }, { value: "o/py-lib", count: 2 }, { value: "o/ts-lib", count: 1 }]);
   });
 
   it("respects limit and returns [] when nothing matches", async () => {

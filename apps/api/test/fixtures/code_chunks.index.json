@@ -6,6 +6,10 @@
         "search_analyzer": "code_search",
         "type": "text"
       },
+      "defines": {
+        "analyzer": "code_names",
+        "type": "text"
+      },
       "end_line": {
         "type": "integer"
       },
@@ -38,7 +42,14 @@
             "lowercase",
             "flatten_graph"
           ],
-          "tokenizer": "whitespace",
+          "tokenizer": "code_tokens",
+          "type": "custom"
+        },
+        "code_names": {
+          "filter": [
+            "lowercase"
+          ],
+          "tokenizer": "code_tokens",
           "type": "custom"
         },
         "code_search": {
@@ -46,7 +57,7 @@
             "code_split",
             "lowercase"
           ],
-          "tokenizer": "whitespace",
+          "tokenizer": "code_tokens",
           "type": "custom"
         }
       },
@@ -56,6 +67,12 @@
           "split_on_case_change": true,
           "split_on_numerics": true,
           "type": "word_delimiter_graph"
+        }
+      },
+      "tokenizer": {
+        "code_tokens": {
+          "pattern": "[^\\p{L}\\p{N}_]+",
+          "type": "pattern"
         }
       }
     }

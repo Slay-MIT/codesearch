@@ -44,24 +44,32 @@ describe("vectorLiteral", () => {
 });
 
 describe("buildSemanticQuery", () => {
-  it("orders by cosine distance and reports similarity = 1 - distance, no WHERE without filters", () => {
+  it("scores each chunk by its best window, similarity = 1 - cosine distance", () => {
     const { text, values } = buildSemanticQuery(VEC, {}, 10);
-    expect(text).toMatch(/1 - \(embedding <=> \$1::vector\) AS similarity/);
-    expect(text).toMatch(/ORDER BY embedding <=> \$1::vector\nLIMIT \$2$/);
-    expect(text).not.toMatch(/WHERE/);
+    expect(text).toMatch(/MAX\(1 - \(w\.embedding <=> \$1::vector\)\) AS similarity/);
+    expect(text).toMatch(/FROM chunk_windows w\n {2}GROUP BY w\.chunk_id/);
+    expect(text).toMatch(/ORDER BY similarity DESC, w\.chunk_id\n {2}LIMIT \$2\n/);
+    // ties broken by id, so equal scores never reorder between runs
+    expect(text).toMatch(/ORDER BY best\.similarity DESC, c\.chunk_id$/);
     expect(values).toEqual([vectorLiteral(VEC), 10]);
+  });
+
+  it("joins the chunks table for filters only when there are filters", () => {
+    expect(buildSemanticQuery(VEC, {}, 10).text).not.toMatch(/WHERE|JOIN code_chunks f/);
+    const { text } = buildSemanticQuery(VEC, { repo: "o/r" }, 5);
+    expect(text).toMatch(/JOIN code_chunks f ON f\.chunk_id = w\.chunk_id\n {2}WHERE f\.repo = \$2\n/);
   });
 
   it("numbers filter parameters correctly with both filters", () => {
     const { text, values } = buildSemanticQuery(VEC, { language: "py", repo: "psf/requests" }, 5);
-    expect(text).toMatch(/WHERE language = \$2 AND repo = \$3/);
-    expect(text).toMatch(/LIMIT \$4$/);
+    expect(text).toMatch(/WHERE f\.language = \$2 AND f\.repo = \$3/);
+    expect(text).toMatch(/LIMIT \$4\n/);
     expect(values.slice(1)).toEqual(["py", "psf/requests", 5]);
   });
 
   it("numbers correctly with only the repo filter", () => {
     const { text, values } = buildSemanticQuery(VEC, { repo: "o/r" }, 5);
-    expect(text).toMatch(/WHERE repo = \$2\n/);
+    expect(text).toMatch(/WHERE f\.repo = \$2\n/);
     expect(values.slice(1)).toEqual(["o/r", 5]);
   });
 
@@ -105,7 +113,7 @@ describe("PgvectorSemanticRetriever", () => {
 
     expect(embedder.embed).toHaveBeenCalledWith("retry with backoff");
     const [text, values] = db.query.mock.calls[0];
-    expect(text).toMatch(/WHERE language = \$2/);
+    expect(text).toMatch(/WHERE f\.language = \$2/);
     expect(values).toEqual([vectorLiteral(VEC), "py", 3]);
     expect(out.map((h) => h.chunkId)).toEqual(["abc123"]);
   });

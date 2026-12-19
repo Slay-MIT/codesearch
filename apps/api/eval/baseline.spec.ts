@@ -7,7 +7,7 @@ import { NO_ANSWER_QUERIES, QUERIES } from "./queries";
  * moves when fusion changes. Raise it when tuning improves the score; lowering it means
  * accepting worse results, so say why in docs/ranking-evaluation.md.
  */
-const MIN_NDCG = 0.54;
+const MIN_NDCG = 0.65;
 
 const pool = loadPool();
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Iterable
 
 from src.models import ChunkRecord
+from src.symbols import defined_names
 
 INDEX_NAME = "code_chunks"
 
@@ -28,18 +29,32 @@ def field_properties() -> dict:
             "analyzer": "code_index",
             "search_analyzer": "code_search",
         },
+        # Names this chunk defines (src/symbols.py). Whole names only, no camelCase
+        # splitting: a query for "adapter" must not count as defining `HTTPAdapter`.
+        "defines": {"type": "text", "analyzer": "code_names"},
     }
+
+
+def derived_fields(content: str, language: str) -> dict:
+    """Fields computed from a chunk's text at index time. `src.reindex` recomputes
+    them for chunks already stored, so a better extractor needs no re-ingestion."""
+    return {"defines": defined_names(content, language)}
 
 
 def index_mapping() -> dict:
     """Index settings + mapping.
 
-    `content` uses a code-aware analyzer: the standard analyzer keeps
-    `retry_with_backoff` / `RateLimiter` as single tokens, so a query for
-    "rate limiter" would never match. word_delimiter_graph splits on `_`,
-    punctuation and case changes, and preserve_original keeps the whole
-    identifier so exact-identifier queries still score highest.
+    `content` uses a code-aware analyzer in two steps:
+    1. The tokenizer cuts at every character that cannot be part of an
+       identifier (brackets, dots, commas, quotes, spaces), so
+       `def merge_contextvars(logger):` yields `merge_contextvars` whole. It once
+       cut at whitespace only: the whole name then existed only where prose
+       mentioned it, and docs outranked the code that defines it.
+    2. word_delimiter_graph splits `_` and case changes, so "rate limiter"
+       finds `RateLimiter`; preserve_original keeps the whole identifier too,
+       and it is the rarer token, so an exact-name query scores highest.
     flatten_graph is required when a graph filter is used at index time.
+    Changing any of this needs a reindex (`python -m src.reindex`).
     """
     split = {
         "type": "word_delimiter_graph",
@@ -50,17 +65,26 @@ def index_mapping() -> dict:
     return {
         "settings": {
             "analysis": {
+                "tokenizer": {
+                    # Letters, digits and `_` (any script); everything else separates tokens.
+                    "code_tokens": {"type": "pattern", "pattern": r"[^\p{L}\p{N}_]+"},
+                },
                 "filter": {"code_split": split},
                 "analyzer": {
                     "code_index": {
                         "type": "custom",
-                        "tokenizer": "whitespace",
+                        "tokenizer": "code_tokens",
                         "filter": ["code_split", "lowercase", "flatten_graph"],
                     },
                     "code_search": {
                         "type": "custom",
-                        "tokenizer": "whitespace",
+                        "tokenizer": "code_tokens",
                         "filter": ["code_split", "lowercase"],
+                    },
+                    "code_names": {
+                        "type": "custom",
+                        "tokenizer": "code_tokens",
+                        "filter": ["lowercase"],
                     },
                 },
             }
@@ -85,6 +109,7 @@ def build_bulk_actions(records: Iterable[ChunkRecord], index: str = INDEX_NAME) 
                 "start_line": r.start_line,
                 "end_line": r.end_line,
                 "content": r.content,
+                **derived_fields(r.content, r.language),
             },
         }
         for r in records

@@ -3,12 +3,14 @@
  *
  *   pnpm --filter api eval                 dev queries
  *   pnpm --filter api eval --split=test    held-out queries: only to confirm a final choice
+ *   pnpm --filter api eval --against=<old candidates.json>   did a new capture (retriever change) help?
  */
 import { DEFAULT_WEIGHTS } from "../src/ranking/fusion";
 import { evaluate, K, PRODUCTION, Ranker, summarize, weighted } from "./evaluate";
 import { compare, mean } from "./metrics";
 import { loadPool } from "./pool";
 import { NO_ANSWER_QUERIES, QUERIES, Split } from "./queries";
+import { reciprocalRankFusion, relativeCosine, split as lexicalShare } from "./rankers";
 
 /** Add a line here to try an idea. The first one is the reference the others are compared to. */
 const RANKERS: Array<[string, Ranker]> = [
@@ -16,6 +18,13 @@ const RANKERS: Array<[string, Ranker]> = [
   ["lexical only", weighted({ lexical: 1, semantic: 0, popularity: 0, recency: 0 })],
   ["semantic only", weighted({ lexical: 0, semantic: 1, popularity: 0, recency: 0 })],
   ["no priors", weighted({ ...DEFAULT_WEIGHTS, popularity: 0, recency: 0 })],
+  ["1 rel cos", relativeCosine()],
+  ["2 rel 70:30", relativeCosine(lexicalShare(0.7))],
+  ["2 rel 60:40", relativeCosine(lexicalShare(0.6))],
+  ["2 rel 50:50", relativeCosine(lexicalShare(0.5))],
+  ["2 rel 40:60", relativeCosine(lexicalShare(0.4))],
+  ["2 rel 30:70", relativeCosine(lexicalShare(0.3))],
+  ["3 rrf k60", reciprocalRankFusion(60)],
 ];
 
 const splitArg = process.argv.find((a) => a.startsWith("--split="))?.slice("--split=".length) ?? "dev";
@@ -45,10 +54,24 @@ console.table(
 );
 console.log(`Targets found by either retriever (ceiling for any re-ranking): ${f(summarize(reference.scores).recall)}\n`);
 
+const line = (name: string, before: number[], after: number[]) => {
+  const c = compare(before, after);
+  console.log(`  ${name.padEnd(28)} ${signed(c.diff)}  [${signed(c.low)}, ${signed(c.high)}]  ${c.better} better, ${c.worse} worse`);
+};
+
 console.log(`nDCG@${K} against "${reference.name}" (95% interval; if it contains 0, the difference may be luck)`);
-for (const { name, scores } of runs.slice(1)) {
-  const c = compare(reference.scores.map((s) => s.ndcg), scores.map((s) => s.ndcg));
-  console.log(`  ${name.padEnd(14)} ${signed(c.diff)}  [${signed(c.low)}, ${signed(c.high)}]  ${c.better} better, ${c.worse} worse`);
+for (const { name, scores } of runs.slice(1)) line(name, reference.scores.map((s) => s.ndcg), scores.map((s) => s.ndcg));
+
+// A retriever change needs a new capture; this compares each ranking on the old capture and on this one.
+const against = process.argv.find((a) => a.startsWith("--against="))?.slice("--against=".length);
+if (against) {
+  const old = loadPool(against);
+  console.log(`\nSame ranking, capture of ${old.capturedAt.slice(0, 10)} -> this capture`);
+  for (const { name, scores } of runs) {
+    const ranker = RANKERS.find(([n]) => n === name)![1];
+    const before = evaluate(old, QUERIES, split, ranker);
+    line(`${name} (was ${f(summarize(before).ndcg)})`, before.map((s) => s.ndcg), scores.map((s) => s.ndcg));
+  }
 }
 
 const shown = reference.scores.flatMap((s) => s.results);

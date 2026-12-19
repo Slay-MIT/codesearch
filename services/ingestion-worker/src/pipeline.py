@@ -33,7 +33,7 @@ class Fetcher(Protocol):
 
 
 class EmbedderLike(Protocol):
-    def embed(self, texts: list[str]) -> list[list[float]]: ...
+    def embed_windows(self, texts: list[str]) -> list[list[list[float]]]: ...
 
 
 class LexicalWriter(Protocol):
@@ -41,7 +41,7 @@ class LexicalWriter(Protocol):
 
 
 class VectorWriter(Protocol):
-    def upsert(self, records: list[ChunkRecord], embeddings: list[list[float]]) -> int: ...
+    def upsert(self, records: list[ChunkRecord], window_embeddings: list[list[list[float]]]) -> int: ...
 
 
 @dataclass
@@ -130,11 +130,11 @@ class IngestionPipeline:
         logger.info("%s: %d files ingested", repo.full_name, stats.files_processed - files_before)
 
     def _flush(self, batch: list[ChunkRecord], stats: IngestionStats) -> None:
-        embeddings = self._embedder.embed([r.content for r in batch])
-        if len(embeddings) != len(batch):
+        windows = self._embedder.embed_windows([r.content for r in batch])
+        if len(windows) != len(batch):
             raise RuntimeError(
-                f"embedder returned {len(embeddings)} vectors for {len(batch)} chunks"
+                f"embedder returned vectors for {len(windows)} chunks, expected {len(batch)}"
             )
-        self._vector.upsert(batch, embeddings)
+        self._vector.upsert(batch, windows)
         self._lexical.write(batch)
         stats.chunks_written += len(batch)
