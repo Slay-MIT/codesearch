@@ -1,0 +1,11 @@
+# The worker image needs requirements.txt, config/ and src/ only.
+.venv
+.venv-*
+**/__pycache__
+**/*.pyc
+.pytest_cache
+tests
+scripts
+**/*.log
+**/.env
+**/.env.*

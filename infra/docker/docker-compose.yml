@@ -1,3 +1,9 @@
+# The whole CodeSearch stack.
+#   docker compose -f infra/docker/docker-compose.yml up -d                       stores only (for pnpm dev)
+#   docker compose -f infra/docker/docker-compose.yml --profile app up -d --build  stores + api + web
+#   docker compose -f infra/docker/docker-compose.yml --profile worker run --rm worker [module args]
+#                                                       index repos (default: every repo in repos.yaml)
+# OPENSEARCH_INDEX and GITHUB_TOKEN are read from your shell (or infra/docker/.env, git-ignored).
 name: codesearch
 
 services:
@@ -46,20 +52,65 @@ services:
       timeout: 5s
       retries: 10
 
-  # Uncomment once apps/api has a Dockerfile (added in a later build step)
-  # api:
-  #   build:
-  #     context: ../../apps/api
-  #   env_file: ../../apps/api/.env
-  #   ports:
-  #     - "3001:3001"
-  #   depends_on:
-  #     opensearch:
-  #       condition: service_healthy
-  #     postgres:
-  #       condition: service_healthy
-  #     redis:
-  #       condition: service_healthy
+  # ---- the application (profile "app"): images built from this repo -------------------------
+  api:
+    profiles: ["app"]
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    image: codesearch-api
+    container_name: codesearch-api
+    environment:
+      OPENSEARCH_HOST: http://opensearch:9200
+      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-code_chunks}
+      POSTGRES_DSN: postgresql://codesearch:codesearch_dev_only@postgres:5432/codesearch
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "3001:3001"
+    depends_on:
+      opensearch:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    # Readiness, not liveness: healthy only once both stores answer and the model is loaded.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+
+  web:
+    profiles: ["app"]
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    image: codesearch-web
+    container_name: codesearch-web
+    environment:
+      API_URL: http://api:3001
+    ports:
+      - "3000:3000"
+    # Started, not healthy: the UI shows a clear notice while the api is not ready.
+    depends_on:
+      api:
+        condition: service_started
+
+  # ---- the ingestion worker (profile "worker"): a batch job, run on demand ---------------------
+  worker:
+    profiles: ["worker"]
+    build: ../../services/ingestion-worker
+    image: codesearch-worker
+    environment:
+      OPENSEARCH_HOST: http://opensearch:9200
+      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-code_chunks}
+      POSTGRES_DSN: postgresql://codesearch:codesearch_dev_only@postgres:5432/codesearch
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    depends_on:
+      opensearch:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
 
 volumes:
   opensearch-data:

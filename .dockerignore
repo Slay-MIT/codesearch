@@ -1,0 +1,20 @@
+# Build context of apps/api/Dockerfile and apps/web/Dockerfile, which both build from the repo root.
+# They need only the workspace manifests and the two apps' sources: keep everything else (and every
+# secret) out, so builds are fast and nothing private can end up in an image.
+.git
+.github
+docs
+infra
+services
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+**/*.log
+**/.pytest_cache
+**/.env
+**/.env.*
+apps/web/cache
