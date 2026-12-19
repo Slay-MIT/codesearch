@@ -26,9 +26,17 @@ export type ExtractorLoader = () => Promise<Extractor>;
 
 /** Loads the real model (downloads ~90 MB to the HF cache on first use). */
 export async function loadExtractor(): Promise<Extractor> {
-  // Dynamic import: onnxruntime is only loaded when an embedding is actually
+  // Loaded lazily: onnxruntime is only loaded when an embedding is actually
   // needed, so unit tests and the rest of the app never pay for it.
-  const { pipeline } = await import("@huggingface/transformers");
+  // `require`, not `import()`: under `module: node16` TypeScript keeps `import()`
+  // as a native ES-module import, which Jest cannot run (it needs
+  // --experimental-vm-modules). `require` loads the package's CommonJS build in
+  // Jest and in production alike, so the parity test checks exactly what ships.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { pipeline } = require("@huggingface/transformers") as typeof import(
+    "@huggingface/transformers",
+    { with: { "resolution-mode": "import" } }
+  );
   const extract = await pipeline("feature-extraction", EMBEDDING_MODEL, {
     dtype: EMBEDDING_DTYPE,
   });

@@ -11,7 +11,7 @@ items complete). Why decisions were made: `docs/session-handoff.md`.
 
 ## Current status (update this section as you go)
 
-How to run/try everything by hand: `docs/try-it.md`.
+How to run everything locally, end to end, with a checklist of what to try: `docs/try-it.md`.
 **Starting a new session? Read `docs/continue.md` first** (state, setup checks,
 remaining steps with model + time for each, session plan).
 
@@ -94,7 +94,9 @@ python -m venv .venv-full; .venv-full\Scripts\pip install -r requirements-dev.tx
 # Stores filled before 2026-12-19 need a one-off rebuild (no GitHub; old data kept): the new analyzer
 # and `defines` need a new index, semantic search needs `chunk_windows`
 .venv\Scripts\python -m src.reindex --source code_chunks --dest code_chunks_v2   # then OPENSEARCH_INDEX=code_chunks_v2
-.venv-full\Scripts\python -m src.reembed                                         # ~15 min for ~4k chunks on a laptop CPU
+.venv-full\Scripts\python -m src.reembed                                         # ~6 min for ~4k chunks on a laptop CPU
+# Done on the dev machine 2026-12-19: dev index code_chunks_v2 (3914 chunks; set OPENSEARCH_INDEX for the api),
+# chunk_windows filled (11,677 windows). The old code_chunks index is kept, unused.
 
 # api (from repo root)
 pnpm install --frozen-lockfile
@@ -113,6 +115,9 @@ pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fa
 
 ## Rules specific to this project
 
+- README and docs present CodeSearch as a usable product (features, quick start, API, configuration,
+  roadmap as product direction). No portfolio, resume or recruiter framing in anything committed.
+  Every claim in the README must be checked against the running stack or a test.
 - `opensearch-py`, `psycopg2`, `sentence-transformers` imports in `src/*.py`
   stay lazy (inside `__init__`/functions) so unit tests never need torch/a DB.
 - Requirements layering: `requirements-test.txt` (unit, lean) ⊂
@@ -161,6 +166,10 @@ pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fa
   `SCHEMA_SQL`, drift-guarded like the index mapping.
 - api pins: NestJS 11 (12 is ESM-only → breaks Jest on Node 20), TypeScript
   5.9 (7.x unsupported by ts-jest/typescript-eslint). Revisit when upgrading Node.
+  The api's tsconfig uses `module`/`moduleResolution` `node16` (not `node`, which TypeScript 6,
+  the version VS Code ships, rejects as deprecated; `ignoreDeprecations: "6.0"` breaks TS 5.9) and
+  `isolatedModules` (ts-jest requires it with `node16`). So an *interface* used in a decorated
+  constructor (`@Inject(TOKEN) x: SomeRetriever`) must be imported with `type`; classes stay normal.
 - Integration tests use unique index/repo names and clean up, so they're safe
   against local dev databases. api integration specs are `test/*.integration-spec.ts`,
   gated by `RUN_INTEGRATION=1` like the Python ones.

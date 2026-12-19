@@ -2,12 +2,12 @@ import { Inject, Injectable } from "@nestjs/common";
 import { fuse, RankedResult } from "../ranking/fusion";
 import {
   LEXICAL_RETRIEVER,
-  LexicalRetriever,
+  type LexicalRetriever,
   MAX_LIMIT,
   RetrievalError,
   SEMANTIC_RETRIEVER,
   SearchFilters,
-  SemanticRetriever,
+  type SemanticRetriever,
 } from "../retrieval/types";
 
 /** Minimum candidates fetched from EACH retriever before fusion cuts to `limit`. */
