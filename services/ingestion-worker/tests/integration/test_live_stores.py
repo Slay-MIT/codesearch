@@ -145,6 +145,44 @@ def test_code_analyzer_splits_identifiers(os_writer, repo_name, query, expected_
     assert hits[0]["_source"]["path"] == expected_path
 
 
+def _tokens(writer, text):
+    resp = writer._client.indices.analyze(
+        index=writer._index, body={"analyzer": "code_index", "text": text}
+    )
+    return [t["token"] for t in resp["tokens"]]
+
+
+def test_code_analyzer_keeps_whole_identifiers_next_to_punctuation(os_writer):
+    # The bug this guards: a whitespace tokenizer indexed `merge_contextvars(logger,`
+    # as one junk token plus its parts, so the whole name only existed in prose.
+    assert _tokens(os_writer, "def merge_contextvars(logger, method_name):") == [
+        "def", "merge_contextvars", "merge", "contextvars", "logger", "method_name", "method", "name",
+    ]
+    assert "clearqueue" in _tokens(os_writer, "generator.clearQueue = () => {")
+
+
+def test_reindex_copies_every_chunk_into_a_new_index(os_writer, repo_name):
+    from src.reindex import reindex
+
+    os_writer.write(records(repo_name))
+    os_writer._client.indices.refresh(index=os_writer._index)
+    dest = f"{os_writer._index}_copy"
+    try:
+        assert reindex(os_writer._client, os_writer._index, dest) == 2
+        hits = os_writer._client.search(
+            index=dest, body={"query": {"match": {"content": "backoff"}}}
+        )["hits"]["hits"]
+        assert hits and hits[0]["_source"]["repo"] == repo_name
+        # the derived field is searchable, case-insensitively, and only as a whole name
+        defines = lambda q: os_writer._client.search(  # noqa: E731
+            index=dest, body={"query": {"match": {"defines": q}}}
+        )["hits"]["hits"]
+        assert [h["_source"]["path"] for h in defines("Retry_With_Backoff")] == ["src/retry.py"]
+        assert defines("backoff") == []
+    finally:
+        os_writer._client.indices.delete(index=dest, ignore_unavailable=True)
+
+
 def test_pgvector_stores_and_refreshes_ranking_signals(pg_store, repo_name):
     r = ChunkRecord(repo_name, "a.py", 1, 5, "x = 1", "py", stars=100, pushed_at="2026-11-30T10:00:00Z")
     emb = [fake_vector("x = 1")]

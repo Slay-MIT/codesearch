@@ -72,6 +72,16 @@ def test_bulk_actions_use_chunk_id_as_doc_id():
     assert action["_source"]["repo"] == "o/r"
 
 
+def test_bulk_actions_carry_the_names_each_chunk_defines():
+    recs = [
+        ChunkRecord("o/r", "a.py", 1, 2, "class Retry:\n    def run(self): ...", "py"),
+        ChunkRecord("o/r", "README.md", 1, 2, "class Retry:", "md"),
+    ]
+    actions = build_bulk_actions(recs)
+    assert actions[0]["_source"]["defines"] == ["Retry", "run"]
+    assert actions[1]["_source"]["defines"] == []
+
+
 def test_index_mapping_has_text_content_and_keyword_filters():
     m = index_mapping()
     props = m["mappings"]["properties"]
@@ -81,6 +91,7 @@ def test_index_mapping_has_text_content_and_keyword_filters():
     analyzers = m["settings"]["analysis"]["analyzer"]
     assert props["content"]["analyzer"] in analyzers
     assert props["content"]["search_analyzer"] in analyzers
+    assert props["defines"]["analyzer"] in analyzers
     # ranking signals
     assert props["stars"]["type"] == "integer"
     assert props["pushed_at"]["type"] == "date"

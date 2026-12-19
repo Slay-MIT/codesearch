@@ -42,6 +42,13 @@ describe("buildLexicalQuery", () => {
     expect(body.query.bool.must).toHaveLength(1);
   });
 
+  it("gives extra credit to chunks that define every name in the query", () => {
+    // `should` = optional extra score; "and" = silent for prose like "send a request",
+    // which would otherwise boost every chunk that defines a function called `request`.
+    const body = buildLexicalQuery("HTTPAdapter", {}, 10);
+    expect(body.query.bool.should).toEqual([{ match: { defines: { query: "HTTPAdapter", operator: "and" } } }]);
+  });
+
   it("does not pre-analyse the query: OpenSearch applies the field's search_analyzer", () => {
     // Guards the camelCase/snake_case fix: the raw string must reach the match clause.
     const body = buildLexicalQuery("RateLimiter retry_with_backoff", {}, 3);

@@ -15,7 +15,7 @@ How to run/try everything by hand: `docs/try-it.md`.
 **Starting a new session? Read `docs/continue.md` first** (state, setup checks,
 remaining steps with model + time for each, session plan).
 
-`services/ingestion-worker` (Python) — 111 unit + 11 integration tests passing:
+`services/ingestion-worker` (Python) — 142 unit + 13 integration tests passing:
 - `config.py`, `chunker.py`, `github_fetcher.py` (`iter_files`: content from one
   repo archive, 2 requests per repo in total; `list_files`: tree only, for `--dry-run`;
   also `get_repo_metadata`:
@@ -23,7 +23,10 @@ remaining steps with model + time for each, session plan).
   `is_excluded` for path filtering), `plan.py` (`--dry-run`: files + GitHub
   request cost vs remaining quota, no stores needed), `models.py`
   (`ChunkRecord` incl. `stars`/`pushed_at`, deterministic `chunk_id`),
-  `embedder.py`, `opensearch_writer.py` (code-aware analyzer),
+  `embedder.py`, `opensearch_writer.py` (code-aware analyzer + `defines` field),
+  `symbols.py` (names a chunk defines: `def`/`class`/`func`/`function`/`type`/...),
+  `reindex.py` (`python -m src.reindex --source A --dest B`: rebuild an index with the
+  current mapping from the chunks already stored; no GitHub, no re-embedding),
   `vector_store.py` (pgvector upsert)
 - `pipeline.py` — fetch→chunk→embed→write both stores; collaborators injected
 - `cli.py` — `python -m src.cli [--repo OWNER/NAME] [--max-files N] [--dry-run]`;
@@ -52,8 +55,9 @@ chunkId, 4 normalised signals, weighted sum, per-result breakdown;
 `docs/ranking.md` explains every choice), and `GET /search` (`SearchService`:
 retrievers in parallel via `allSettled`, `fuse`, `degraded` flag if one side is
 down, 502 only if both are). `eval/` measures ranking quality offline: labelled queries, a frozen
-capture of both retrievers' hits (`candidates.json`), and a floor in the unit tests. Baseline nDCG@10
-0.546 on dev (`docs/ranking-evaluation.md`); the tuning itself is not done.
+capture of both retrievers' hits (`candidates.json`), and a floor in the unit tests. nDCG@10 on dev:
+0.546 at baseline, 0.596 after the keyword-search fixes of 2026-12-19 (`docs/ranking-evaluation.md`).
+The semantic side and the fusion weights are being tuned next.
 
 `apps/web` (Next 16, React 19, Tailwind 4) — 64 unit tests (Jest, pure logic only) + 1
 Playwright smoke test: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
@@ -116,11 +120,15 @@ pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fa
 - Chunk IDs are deterministic (hash of repo+path+line-range, not content) so
   re-ingestion is idempotent. Don't change `ChunkRecord.chunk_id` without
   updating both writers.
-- OpenSearch `content` uses a code analyzer (splits snake_case/camelCase,
-  keeps the original token); the api's query side must use the same
-  `search_analyzer`. Adding *new fields* migrates in place (`ensure_index`
+- OpenSearch `content` uses a code analyzer: a `pattern` tokenizer cuts at every
+  non-identifier character (so `merge_contextvars(` yields the whole name), then
+  snake_case/camelCase are split with the original kept. Never go back to a whitespace
+  tokenizer: whole names then only existed in prose. The api's query side must use the same
+  `search_analyzer`. `defines` (whole names only, from `src/symbols.py`) is matched as an
+  optional `should` with `operator: "and"`, so it boosts definitions and stays silent for prose. Adding *new fields* migrates in place (`ensure_index`
   calls `put_mapping`; pgvector `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`);
-  changing an analyzer or a field's type needs a reindex.
+  changing an analyzer, a field's type or `derived_fields` needs `python -m src.reindex`
+  into a new index, then `OPENSEARCH_INDEX` pointed at it (the source is never touched).
 - Ranking signals (`stars`, `pushed_at`) are repo-level, stamped on every chunk
   and refreshed on re-ingest. Unknown values degrade to 0 / NULL, never errors.
   Normalisation (log-scaling stars, recency decay) belongs in `apps/api` fusion,
@@ -164,7 +172,8 @@ pnpm --filter web e2e      # browser smoke test: builds the web app, starts a fa
   be backed by a measurement, not by a few queries judged by eye: `pnpm --filter api eval` and the
   decision rule in `docs/ranking-evaluation.md`. Tune on `dev` only; run `--split=test` once, at the end.
   Changing a retriever, the chunker or the labels needs `eval:capture` against the separate eval stores
-  (`OPENSEARCH_INDEX=code_chunks_eval`, database `codesearch_eval`), never the dev ones.
+  (`OPENSEARCH_INDEX=code_chunks_eval_v3`, database `codesearch_eval`), never the dev ones.
+  `code_chunks_eval` (old analyzer) is kept so the 2026-12-08 capture can be reproduced.
 - CI: the repo's default `GITHUB_TOKEN` is read-only. The `security-scan` job
   declares its own `permissions` (incl. `security-events: write`) so CodeQL can
   upload results; keep permissions per-job, never repo-wide. CodeQL "default
