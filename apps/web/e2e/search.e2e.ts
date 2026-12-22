@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { type Locator, expect, test } from "@playwright/test";
 
 /**
  * One smoke test for the whole UI, run in a real browser against the production build and a fake
@@ -47,6 +47,15 @@ test("search, narrow with filters, and see failures clearly", async ({ page }) =
     await page.getByRole("link", { name: "clear filters" }).click();
     await expect(page).not.toHaveURL(/repo=/);
     await expect(articles).toHaveCount(3);
+
+    // Every search is a history entry: Back restores the filtered search, form included.
+    await page.goBack();
+    await expect(page).toHaveURL(/repo=colinhacks%2Fzod/);
+    await expect(articles).toHaveCount(1);
+    await expect(page.getByLabel("Repository")).toHaveValue("colinhacks/zod");
+    await page.goForward(); // and Forward returns to the cleared search the next steps start from
+    await expect(articles).toHaveCount(3);
+    await expect(page.getByLabel("Repository")).toHaveValue("");
   });
 
   await test.step("a down retriever shows a partial-results banner, not an error", async () => {
@@ -63,4 +72,139 @@ test("search, narrow with filters, and see failures clearly", async ({ page }) =
     await expect(page.getByRole("alert").filter({ hasText: "Search is unavailable" })).toBeVisible();
     await expect(articles).toHaveCount(0);
   });
+});
+
+/**
+ * Where the code line containing `text` sits relative to the scrollable code block, and how far
+ * the block and the page have scrolled. `toBeVisible()` cannot answer this: a line inside an
+ * overflow-scrolled block counts as visible even when it is scrolled out of the block's frame.
+ */
+async function geometry(card: Locator, text: string) {
+  const pre = card.locator("pre");
+  const line = card.locator("code > span", { hasText: text }).last().locator("span").last();
+  const [preBox, lineBox, scrollTop, pageY] = await Promise.all([
+    pre.boundingBox(),
+    line.boundingBox(),
+    pre.evaluate((el) => el.scrollTop),
+    card.page().evaluate(() => window.scrollY),
+  ]);
+  return { preBox: preBox!, lineBox: lineBox!, scrollTop, pageY };
+}
+
+for (const viewport of [
+  { name: "desktop", width: 1280, height: 800 },
+  { name: "phone", width: 390, height: 844 },
+]) {
+  test(`${viewport.name}: expanding scrolls the code block to the hidden match; collapse and re-expand repeat it`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    // A filter in the URL too: expanding must keep the query, the filter and the URL as they are.
+    await page.goto("/?q=clearQueue&language=js");
+    const card = page.getByRole("article");
+    await expect(card).toHaveCount(1);
+
+    const definition = "const clearQueue = () => {";
+    const toggle = card.getByRole("button", { name: "Show all 60 lines (clearQueue on line 52)" });
+    const collapse = card.getByRole("button", { name: "Show fewer lines" });
+    await expect(card.getByText(definition)).toHaveCount(0); // the preview stops at line 14
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    for (const round of [1, 2]) {
+      await test.step(`expand (round ${round}) with the keyboard`, async () => {
+        await toggle.focus();
+        const pageBefore = await page.evaluate(() => window.scrollY);
+        await page.keyboard.press("Enter");
+        await expect(collapse).toHaveAttribute("aria-expanded", "true");
+        await expect(collapse).toBeFocused();
+
+        // The match line lies inside the block's visible vertical bounds, with context above it.
+        await expect(async () => {
+          const g = await geometry(card, definition);
+          expect(g.scrollTop).toBeGreaterThan(0);
+          expect(g.lineBox.y).toBeGreaterThanOrEqual(g.preBox.y);
+          expect(g.lineBox.y + g.lineBox.height).toBeLessThanOrEqual(g.preBox.y + g.preBox.height);
+          expect(g.lineBox.y - g.preBox.y).toBeGreaterThan(g.lineBox.height); // some lines above it
+          expect(g.pageY).toBe(pageBefore); // only the block scrolled, not the page
+        }).toPass({ timeout: 3_000 });
+
+        await expect(card.locator("code span", { hasText: /^52$/ })).toBeVisible(); // the file's own number
+        await expect(page).toHaveURL(/\?q=clearQueue&language=js$/);
+        await expect(page.getByLabel("Search query")).toHaveValue("clearQueue");
+        await expect(page.getByLabel("Language")).toHaveValue("js");
+      });
+
+      await test.step(`collapse (round ${round})`, async () => {
+        await page.keyboard.press("Enter"); // focus stayed on the toggle
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await expect(card.getByText(definition)).toHaveCount(0);
+        expect((await geometry(card, "line 2 of")).scrollTop).toBe(0);
+      });
+    }
+
+    // Long lines scroll inside the code block instead of widening the page.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+  });
+}
+
+test("a result with no literal match expands without scrolling the code block", async ({ page }) => {
+  // Prose has no identifier to look for: nothing is flagged, so nothing may be scrolled to.
+  await page.goto("/?q=queue%20implementation");
+  const card = page.getByRole("article");
+  const toggle = card.getByRole("button", { name: "Show all 60 lines" }); // no "(... on line N)" hint
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await expect(card.getByRole("button", { name: "Show fewer lines" })).toBeVisible();
+  expect((await geometry(card, "line 2 of")).scrollTop).toBe(0);
+  await expect(card.locator("code span.contents")).toHaveCount(60);
+});
+
+test("short results get no expand button", async ({ page }) => {
+  await page.goto("/?q=retry");
+  await expect(page.getByRole("article")).toHaveCount(3);
+  await expect(page.getByRole("article").getByRole("button")).toHaveCount(0);
+});
+
+test("two long results expand and scroll independently", async ({ page }) => {
+  await page.goto("/?q=clearQueue%20clearQueue");
+  const cards = page.getByRole("article");
+  await expect(cards).toHaveCount(2);
+  const [first, second] = [cards.nth(0), cards.nth(1)];
+  const definition = "const clearQueue = () => {";
+
+  await first.getByRole("button", { name: /^Show all 60 lines/ }).click();
+  await expect(async () => {
+    const g = await geometry(first, definition);
+    expect(g.lineBox.y).toBeGreaterThanOrEqual(g.preBox.y);
+    expect(g.lineBox.y + g.lineBox.height).toBeLessThanOrEqual(g.preBox.y + g.preBox.height);
+  }).toPass({ timeout: 3_000 });
+  // The other card is untouched: still collapsed and unscrolled.
+  await expect(second.getByRole("button", { name: /^Show all 60 lines/ })).toHaveAttribute("aria-expanded", "false");
+  expect((await geometry(second, "line 2 of")).scrollTop).toBe(0);
+
+  await second.getByRole("button", { name: /^Show all 60 lines/ }).click();
+  await expect(async () => {
+    const g = await geometry(second, definition);
+    expect(g.lineBox.y).toBeGreaterThanOrEqual(g.preBox.y);
+    expect(g.lineBox.y + g.lineBox.height).toBeLessThanOrEqual(g.preBox.y + g.preBox.height);
+  }).toPass({ timeout: 3_000 });
+  expect((await geometry(first, definition)).scrollTop).toBeGreaterThan(0); // first keeps its place
+});
+
+test("results do not wait for the filter options", async ({ page, request }) => {
+  const facets = (mode: string) => request.post(`http://127.0.0.1:3101/__test/facets?mode=${mode}`);
+  await facets("hang"); // /search/facets never answers; the web app gives up after 3 s
+  try {
+    await page.goto("/?q=retry&language=py", { waitUntil: "commit" });
+    // Well inside the facets timeout: the search did not queue behind them.
+    await expect(page.getByRole("article")).toHaveCount(2, { timeout: 2_500 });
+
+    // Once the facets give up, the applied filter is kept and said so, and survives a new search.
+    await expect(page.getByText("Filters are unavailable right now; still applying language py.")).toBeVisible();
+    await page.getByLabel("Search query").fill("session");
+    await page.getByRole("button", { name: "Search" }).click();
+    await expect(page).toHaveURL(/q=session&language=py/);
+  } finally {
+    await facets("ok");
+  }
 });
