@@ -32,6 +32,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      # The documented offline evaluation command, as users run it (it once needed a global ts-node).
+      - run: pnpm --filter api eval
 
   ingestion-worker-tests:
     runs-on: ubuntu-latest

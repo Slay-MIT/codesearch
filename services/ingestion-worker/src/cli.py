@@ -73,7 +73,11 @@ def main(argv: list[str] | None = None) -> int:
     if only:
         unknown = only - {r.full_name for r in config.repos}
         if unknown:
-            print(f"error: repos not in config: {', '.join(sorted(unknown))}", file=sys.stderr)
+            print(
+                f"error: repos not in config: {', '.join(sorted(unknown))} "
+                f"(add them to {args.config.name} first; --repo only picks from the configured repos)",
+                file=sys.stderr,
+            )
             return 2
 
     if args.dry_run:
