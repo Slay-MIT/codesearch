@@ -139,7 +139,7 @@ Work through these in order. Each row says what should happen; anything else is 
 | 5 | Look at the four bars on any result | keyword, meaning, popularity, recency, sized by their share of the score, biggest first. Hover one for the raw BM25 or cosine value. |
 | 6 | Compare the bars for #1 and #4 | Keyword is the biggest bar on both. That is by design: BM25 is scaled so the best keyword hit of each query gets 1.0, while meaning keeps the raw cosine (a good match is 0.4 to 0.6), so it rarely fills its bar. `docs/ranking.md` explains why. |
 | 7 | Click a result's file link | GitHub opens at the chunk's lines on the default branch (see known issues). |
-| 7b | Search `HTTPAdapter`, then click "Show all ... lines" on the second result, or press Enter on it | The block expands in place; the button names the hidden match (`HTTPAdapter on line 158`) and the flagged line is visible. The URL and filters do not change. Click "Show fewer lines" to collapse. |
+| 7b | Search `HTTPAdapter`, then press Tab to the second result's "Show all 59 lines (HTTPAdapter on line 158)" button and press Enter (or click it) | The block expands in place and scrolls itself, not the page, to the flagged `class HTTPAdapter` line with a few lines of context above it. Focus stays on the button; the URL, query and filters do not change. "Show fewer lines" collapses it; expanding again scrolls to the match again. A result with no hidden literal match (for example a natural-language query) expands without scrolling. |
 | 8 | Pick language `go`, search `middleware` | Only `.go` files. The URL gains `&language=go`. |
 | 9 | Type or pick repo `go-chi/chi` | Only that repo. The suggestions show chunk counts. |
 | 10 | Click "clear filters" | Filters gone, same query. |
@@ -196,8 +196,13 @@ cd services\ingestion-worker; .venv\Scripts\python -m pytest tests -q   # lean v
 
 The lean worker venv (`.venv`, no PyTorch) comes from
 `python -m venv .venv; .venv\Scripts\pip install -r requirements-integration.txt`.
-Integration tests use their own index and repo names and clean up, so they are safe to run against
-your data.
+Integration tests write under unique repo names, scratch index names and a throwaway schema, and clean up,
+**but** they also run the worker's idempotent schema setup (`CREATE ... IF NOT EXISTS`, `ADD COLUMN IF NOT
+EXISTS`, `ALTER COLUMN embedding DROP NOT NULL`) on the shared `code_chunks`/`chunk_windows` tables of the
+database in `POSTGRES_DSN`. Use a disposable database for them: create one with
+`docker exec codesearch-postgres psql -U codesearch -d postgres -c "CREATE DATABASE codesearch_it"`, set
+`$env:POSTGRES_DSN = "postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch_it"` for the
+test run, and drop it afterwards (`DROP DATABASE codesearch_it`).
 
 ## Look at the data directly
 

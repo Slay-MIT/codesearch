@@ -5,15 +5,16 @@
 
 **Search open-source code by name or by meaning, and see why each result ranked where it did.**
 
-Keyword search finds `HTTPAdapter` but not *"retry failed HTTP requests"*; embedding search finds the
-second but blurs exact names. CodeSearch runs both on every query over a fixed corpus of 15 open-source
+Keyword search is precise for exact names like `HTTPAdapter` but can struggle with *"retry failed HTTP
+requests"* when the code uses different words (`max_retries`, `Retry`); embedding search copes better
+with the second but blurs exact names. CodeSearch runs both on every query over a fixed corpus of 15 open-source
 repositories (Python, JavaScript, TypeScript, Go), fuses the two lists with a custom ranking layer, and
 shows each result's score broken down into its signals.
 
 ![Search results for HTTPAdapter: the class definition in psf/requests ranks first, with line numbers, the matching line flagged, and bars showing the keyword, meaning, recency and popularity shares of its score](docs/images/search-identifier.png)
 
-- **An exact name:** `HTTPAdapter` returns the chunk of `psf/requests` `adapters.py` that defines
-  `class HTTPAdapter(BaseAdapter)` first, with the definition line flagged.
+- **An exact name:** in the indexed corpus, `HTTPAdapter` ranks the chunk of `psf/requests`
+  `adapters.py` that defines `class HTTPAdapter(BaseAdapter)` first, with the definition line flagged.
 - **A question:** *"show a progress bar while a long task runs"* returns the httpx progress-bar guide,
   `click`'s `progressbar` implementation and its example, though none of them uses that sentence
   ([screenshot](docs/images/search-natural-language.png)).
@@ -24,7 +25,8 @@ shows each result's score broken down into its signals.
   (OpenSearch); questions and paraphrases go through sentence embeddings (Postgres + pgvector).
   Both run on every query and their results are fused.
 - **Built for code, not prose.** The keyword index understands `snake_case` and `camelCase`,
-  and knows where each name is *defined*, so definitions beat call sites. Long files
+  and knows where each name is *defined*, so definitions get a ranking boost over call sites (a boost,
+  not a guarantee that a definition is always first). Long files
   are embedded in windows the model reads in full, so the end of a function counts as much as its start.
 - **Explainable ranking.** One score from four signals (keyword, meaning, popularity, recency),
   returned per result by the API and drawn as bars in the UI.
@@ -68,8 +70,9 @@ pnpm install
 # Index the 15 bundled repositories (one-off; no GitHub token needed)
 cd services/ingestion-worker
 python -m venv .venv-full
-.venv-full/Scripts/pip install -r requirements-dev.txt     # on macOS/Linux: .venv-full/bin/pip
-.venv-full/Scripts/python -m src.cli
+# macOS/Linux (PowerShell: use .venv-full\Scripts\pip and .venv-full\Scripts\python)
+.venv-full/bin/pip install -r requirements-dev.txt
+.venv-full/bin/python -m src.cli
 cd ../..
 
 pnpm --filter api dev    # terminal 1: API on http://localhost:3001
@@ -229,9 +232,27 @@ python -m venv .venv && .venv/bin/pip install -r requirements-integration.txt   
 .venv/bin/python -m pytest tests -q           # unit; integration tests need RUN_INTEGRATION=1
 ```
 
-In PowerShell, set the flag with `$env:RUN_INTEGRATION="1"`. Integration tests create their own index
-and table names and clean up, so they are safe to run next to indexed data. The browser tests use a
-fake api: they check the UI, not retrieval quality.
+In PowerShell, set the flag with `$env:RUN_INTEGRATION="1"`. The browser tests use a fake api: they
+check the UI, not retrieval quality.
+
+**Run integration tests against a disposable database.** They use the stores named by `OPENSEARCH_HOST`
+and `POSTGRES_DSN`. Rows are written under unique repository names and deleted afterwards, the
+OpenSearch tests use a uniquely named scratch index that is dropped, and one worker test uses a
+throwaway Postgres schema that is dropped. But the Postgres tests also run the worker's idempotent
+schema setup against the configured database's shared `code_chunks` and `chunk_windows` tables:
+`CREATE EXTENSION/TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS` and
+`ALTER COLUMN embedding DROP NOT NULL`. Nothing is dropped, but those statements do alter your real tables
+if they are in that database, so do not point the tests at data you care about:
+
+```bash
+docker exec codesearch-postgres psql -U codesearch -d postgres -c "CREATE DATABASE codesearch_it"
+export POSTGRES_DSN=postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch_it   # PowerShell: $env:POSTGRES_DSN="..."
+RUN_INTEGRATION=1 pnpm --filter api test        # and the worker's tests/integration, same variables
+docker exec codesearch-postgres psql -U codesearch -d postgres -c "DROP DATABASE codesearch_it"
+```
+
+(Run this way on 2026-12-22: 6 api and 15 worker Postgres integration tests passed, the tables were
+created empty, and the dev database was not touched.)
 
 Design notes: [`docs/tech-stack.md`](docs/tech-stack.md) (every technology choice and its
 alternatives), [`docs/ranking.md`](docs/ranking.md), [`docs/ranking-evaluation.md`](docs/ranking-evaluation.md),
