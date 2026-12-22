@@ -89,15 +89,23 @@ def chunk_markdown(text: str, max_chars: int = 2000) -> list[Chunk]:
         )
 
     chunks: list[Chunk] = []
-    chunk_first, chunk_last = paragraphs[0][0], -1
-    current_len = 0
-    for first, last in paragraphs:
-        para_len = len("\n".join(lines[first : last + 1]))
-        if current_len and current_len + para_len > max_chars:
+    # starts[i] = characters before line i when lines are joined with "\n" (each line + 1 separator),
+    # so the joined length of lines a..b is starts[b + 1] - starts[a] - 1, blank lines included.
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 1)
+
+    def span_len(first: int, last: int) -> int:
+        return starts[last + 1] - starts[first] - 1
+
+    chunk_first, chunk_last = paragraphs[0]
+    for first, last in paragraphs[1:]:
+        # Budget the real content: the blank lines between paragraphs are part of the chunk.
+        # A single oversized paragraph is never split; it just ends up alone in its chunk.
+        if span_len(chunk_first, last) > max_chars:
             chunks.append(make_chunk(chunk_first, chunk_last))
-            chunk_first, current_len = first, 0
+            chunk_first = first
         chunk_last = last
-        current_len += para_len
 
     chunks.append(make_chunk(chunk_first, chunk_last))
     return chunks

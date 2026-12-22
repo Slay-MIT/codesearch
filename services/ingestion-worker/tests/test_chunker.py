@@ -127,6 +127,28 @@ class TestChunkMarkdownLineNumbers:
     def test_oversized_paragraph_is_kept_whole(self):
         assert _ranges("X" * 5000 + "\n\nshort", max_chars=2000) == [(1, 1), (3, 3)]
 
+    @pytest.mark.parametrize(
+        "text, max_chars, expected",
+        [
+            pytest.param("a\n\nb", 2, [(1, 1), (3, 3)], id="tiny-budget-content-is-4-chars"),
+            pytest.param("A" * 1000 + "\n\n" + "B" * 1000, 2000, [(1, 1), (3, 3)], id="2x1000-is-2002-chars"),
+            pytest.param("a" + "\n" * 4000 + "b", 2000, [(1, 1), (4001, 4001)], id="4000-blank-lines-is-4002-chars"),
+            pytest.param("A" * 999 + "\n\n" + "B" * 999, 2000, [(1, 3)], id="1998-chars-still-fits"),
+        ],
+    )
+    def test_budget_counts_the_blank_lines_between_paragraphs(self, text, max_chars, expected):
+        assert _ranges(text, max_chars=max_chars) == expected
+
+    def test_every_multi_paragraph_chunk_respects_the_budget(self):
+        text = "\n\n".join(("p%d " % i) * (i % 40 + 1) + ("\n" * (i % 5)) for i in range(300))
+        for budget in (50, 200, 2000):
+            chunks = chunk_markdown(text, max_chars=budget)
+            for c in chunks:
+                has_blank_line = any(not line.strip() for line in c.content.split("\n"))
+                # Only a single (oversized) paragraph may exceed the budget; a chunk that joined
+                # several paragraphs contains a blank line and must fit.
+                assert len(c.content) <= budget or not has_blank_line
+
     def test_empty_and_whitespace_only(self):
         assert chunk_markdown("") == []
         assert chunk_markdown("\n\n  \n\t\n") == []
