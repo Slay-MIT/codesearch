@@ -5,7 +5,9 @@
 // the test fast and deterministic, and lets CI run it without Docker or an embedding model.
 //
 // It speaks the same JSON as apps/api: /search (with language/repo filters), /search/facets and
-// /health. Two magic queries trigger the failure states: "degraded" and "down".
+// /health. Two magic queries trigger the failure states: "degraded" and "down". "clearQueue"
+// returns one 60-line chunk whose definition sits at line 52, below the collapsed preview.
+// POST /__test/facets?mode=hang|ok makes /search/facets hang (to test that the page does not wait).
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.PORT ?? 3101);
@@ -27,6 +29,21 @@ const CHUNKS = [
   chunk("c2", "psf/requests", "src/requests/sessions.py", "py", "class Session:\n    def request(self, method, url): ...", 52000),
   chunk("c3", "colinhacks/zod", "packages/zod/src/retry.ts", "ts", "export function retry<T>(fn: () => T) { return fn(); }", 36000),
 ];
+
+// p-limit-like code: the definition the query names is near the end of the chunk.
+const LONG = {
+  ...chunk("c4", "sindresorhus/p-limit", "index.js", "js", "", 3000),
+  endLine: 60,
+  content: Array.from({ length: 60 }, (_, i) =>
+    i === 51
+      ? "\tconst clearQueue = () => {"
+      : i === 4
+        ? `\tconst banner = "${"a very long line ".repeat(20)}";` // must scroll, not stretch the page
+        : `\t// line ${i + 1} of the queue implementation`,
+  ).join("\n"),
+};
+
+let facetsMode = "ok";
 
 function toResult(c, rank) {
   // Fixed, plausible numbers: lexical dominates, then recency, semantic, popularity.
@@ -60,7 +77,12 @@ createServer((req, res) => {
   const q = url.searchParams.get("q") ?? "";
 
   if (url.pathname === "/health") return send(res, 200, { status: "ok" });
+  if (url.pathname === "/__test/facets" && req.method === "POST") {
+    facetsMode = url.searchParams.get("mode") === "hang" ? "hang" : "ok";
+    return send(res, 200, { facetsMode });
+  }
   if (url.pathname === "/search/facets") {
+    if (facetsMode === "hang") return; // never answers: the web app's 3 s timeout must kick in
     return send(res, 200, { languages: tally("language"), repos: tally("repo") });
   }
   if (url.pathname === "/search") {
@@ -69,7 +91,8 @@ createServer((req, res) => {
 
     const language = url.searchParams.get("language");
     const repo = url.searchParams.get("repo");
-    const results = CHUNKS.filter((c) => (!language || c.language === language) && (!repo || c.repo === repo)).map(
+    const source = q === "clearQueue" ? [LONG] : CHUNKS;
+    const results = source.filter((c) => (!language || c.language === language) && (!repo || c.repo === repo)).map(
       toResult,
     );
     return send(res, 200, {
