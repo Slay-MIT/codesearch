@@ -57,46 +57,49 @@ def chunk_markdown(text: str, max_chars: int = 2000) -> list[Chunk]:
     """Split on blank lines into paragraphs/sections, then greedily pack
     paragraphs into chunks up to max_chars so we don't emit one chunk per
     tiny paragraph.
+
+    Paragraphs are found as runs of non-blank lines *in the original line list*,
+    so start_line/end_line always point at the source (LF or CRLF, any number of
+    blank lines between paragraphs). A chunk's content is the original lines from
+    its first paragraph to its last, blank lines included, so line N of the
+    content is line start_line + N - 1 of the file.
     """
-    paragraphs = [p for p in text.split("\n\n") if p.strip()]
+    lines = text.splitlines()
+
+    # (first, last) 0-based indices of each run of non-blank lines.
+    paragraphs: list[tuple[int, int]] = []
+    start: int | None = None
+    for i, line in enumerate(lines):
+        if line.strip():
+            if start is None:
+                start = i
+        elif start is not None:
+            paragraphs.append((start, i - 1))
+            start = None
+    if start is not None:
+        paragraphs.append((start, len(lines) - 1))
     if not paragraphs:
         return []
 
-    chunks: list[Chunk] = []
-    current_parts: list[str] = []
-    current_len = 0
-    current_start_line = 1
-    line_cursor = 1
-
-    for para in paragraphs:
-        para_lines = para.count("\n") + 1
-        para_len = len(para)
-
-        if current_parts and current_len + para_len > max_chars:
-            chunks.append(
-                Chunk(
-                    content="\n\n".join(current_parts),
-                    start_line=current_start_line,
-                    end_line=line_cursor - 1,
-                )
-            )
-            current_parts = []
-            current_len = 0
-            current_start_line = line_cursor
-
-        current_parts.append(para)
-        current_len += para_len
-        line_cursor += para_lines + 1  # +1 for the blank line separator
-
-    if current_parts:
-        chunks.append(
-            Chunk(
-                content="\n\n".join(current_parts),
-                start_line=current_start_line,
-                end_line=line_cursor - 1,
-            )
+    def make_chunk(first: int, last: int) -> Chunk:
+        return Chunk(
+            content="\n".join(lines[first : last + 1]),
+            start_line=first + 1,  # 1-indexed, like chunk_code
+            end_line=last + 1,
         )
 
+    chunks: list[Chunk] = []
+    chunk_first, chunk_last = paragraphs[0][0], -1
+    current_len = 0
+    for first, last in paragraphs:
+        para_len = len("\n".join(lines[first : last + 1]))
+        if current_len and current_len + para_len > max_chars:
+            chunks.append(make_chunk(chunk_first, chunk_last))
+            chunk_first, current_len = first, 0
+        chunk_last = last
+        current_len += para_len
+
+    chunks.append(make_chunk(chunk_first, chunk_last))
     return chunks
 
 

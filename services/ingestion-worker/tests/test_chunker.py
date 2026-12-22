@@ -73,6 +73,66 @@ class TestChunkMarkdown:
         assert para_b in chunks[1].content
 
 
+def _ranges(text: str, **kw) -> list[tuple[int, int]]:
+    """Line ranges, after checking every chunk is exactly those lines of the source."""
+    lines = text.splitlines()
+    chunks = chunk_markdown(text, **kw)
+    for c in chunks:
+        assert c.content == "\n".join(lines[c.start_line - 1 : c.end_line])
+        assert lines[c.start_line - 1].strip() and lines[c.end_line - 1].strip()
+    return [(c.start_line, c.end_line) for c in chunks]
+
+
+class TestChunkMarkdownLineNumbers:
+    """Regression: ranges were rebuilt from filtered paragraphs, so "Intro\\n\\nBody"
+    (3 lines) ended at line 4, and every extra blank line shifted later chunks."""
+
+    def test_single_paragraph(self):
+        assert _ranges("one\ntwo\nthree") == [(1, 3)]
+
+    def test_multiple_paragraphs(self):
+        assert _ranges("Intro\n\nBody") == [(1, 3)]
+
+    def test_leading_blank_lines(self):
+        assert _ranges("\n\n\nIntro\nmore\n\nBody") == [(4, 7)]
+
+    def test_consecutive_blank_lines(self):
+        assert _ranges("a\n\n\n\nb\n\n\nc") == [(1, 8)]
+
+    def test_trailing_blank_lines(self):
+        assert _ranges("a\n\nb\n\n\n\n") == [(1, 3)]
+
+    def test_no_final_newline_matches_final_newline(self):
+        assert _ranges("a\n\nb") == _ranges("a\n\nb\n") == [(1, 3)]
+
+    def test_crlf_line_endings(self):
+        text = "Intro\r\n\r\nBody\r\nmore\r\n"
+        assert _ranges(text) == [(1, 4)]
+        assert "\r" not in chunk_markdown(text)[0].content
+
+    def test_crlf_paragraphs_still_split_at_max_chars(self):
+        text = "A" * 1500 + "\r\n\r\n" + "B" * 1500
+        assert _ranges(text, max_chars=2000) == [(1, 1), (3, 3)]
+
+    def test_whitespace_only_line_separates_paragraphs(self):
+        text = "A" * 1500 + "\n   \t\n" + "B" * 1500
+        assert _ranges(text, max_chars=2000) == [(1, 1), (3, 3)]
+
+    def test_forced_boundaries_keep_source_lines(self):
+        a, b, c = "A" * 900, "B" * 900, "C" * 900
+        text = f"\n{a}\n{a}\n\n\n{b}\n\n{c}\n"
+        # a-block (2 lines, 1801 chars) fills one chunk; b and c pack together.
+        assert _ranges(text, max_chars=2000) == [(2, 3), (6, 8)]
+
+    def test_oversized_paragraph_is_kept_whole(self):
+        assert _ranges("X" * 5000 + "\n\nshort", max_chars=2000) == [(1, 1), (3, 3)]
+
+    def test_empty_and_whitespace_only(self):
+        assert chunk_markdown("") == []
+        assert chunk_markdown("\n\n  \n\t\n") == []
+        assert chunk_markdown("\r\n\r\n") == []
+
+
 class TestChunkFileDispatch:
     def test_md_files_use_markdown_chunker(self):
         chunks = chunk_file("Some text.\n\nMore text.", "README.md")
