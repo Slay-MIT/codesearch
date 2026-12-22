@@ -50,7 +50,7 @@ free options were researched in `docs/hosting-options.md`.)
 
 ## Then: quality
 
-- [ ] `services/ingestion-worker`: **fix markdown line numbers** **S**. `chunk_markdown` loses lines when a file has several blank lines in a row (a heading on line 7 was reported as line 3), so some GitHub links land in the wrong place. Line numbers are part of the chunk id, so this needs a rebuilt index and a new evaluation capture.
+- [x] `services/ingestion-worker`: **fix markdown line numbers** (2026-12-22). `chunk_markdown` now finds paragraphs in the original line list (LF/CRLF, any run of blank or whitespace-only lines) and a chunk's text is exactly its source lines; 12 regression tests. **Still to do:** line numbers are part of the chunk id, so existing stores keep the old Markdown ranges until rebuilt into fresh stores, and the evaluation capture (`candidates.json`) still holds the old chunks: re-capture against rebuilt eval stores before quoting new numbers.
 - [ ] **Query-dependent weights** **O**. On held-out queries keyword search alone (0.628) still edges out hybrid (0.614), and semantic alone wins on paraphrases. Try keyword-heavy weights for a single identifier and semantic-heavier ones for a sentence. Write new held-out queries first: the test split was used on 2026-12-19.
 - [ ] **Relevance cut-off for meaning-only matches** **S**. Semantic search always returns its nearest chunks, so a
   gibberish query (`qwxzv`) fills a page with meaning-only hits (cosine ~0.29, fused ~0.32; a good hit is 0.7+). Drop
