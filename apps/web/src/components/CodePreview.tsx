@@ -1,7 +1,10 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PREVIEW_LINES, buildSnippet } from "../lib/snippet";
+
+/** Lines of context kept above a match that is scrolled into view. */
+const CONTEXT_LINES = 3;
 
 /**
  * The code of one result: a short preview, expandable in place to the whole chunk. A client
@@ -22,9 +25,25 @@ export function CodePreview({
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
+  const block = useRef<HTMLPreElement>(null);
   const { lines, truncated, hiddenMatch } = buildSnippet(content, startLine, endLine, query);
   const shown = expanded || !truncated ? lines : lines.slice(0, PREVIEW_LINES);
   const numbered = lines[0]?.number != null;
+  const matchIndex = hiddenMatch?.index ?? null;
+
+  // After expanding, bring the first hidden literal match into view *inside the code block*:
+  // setting the block's own scrollTop moves nothing else on the page, and focus stays on the toggle.
+  // No hidden match (including every semantic-only result) means no scrolling at all.
+  useEffect(() => {
+    const pre = block.current;
+    if (!expanded || matchIndex === null || !pre) return;
+    const row = pre.querySelector("code")?.children[matchIndex]?.lastElementChild;
+    if (!row) return;
+    const lineHeight = row.getBoundingClientRect().height || 20;
+    const offset = row.getBoundingClientRect().top - pre.getBoundingClientRect().top;
+    pre.scrollTop += offset - CONTEXT_LINES * lineHeight; // a little context above the match
+    pre.scrollLeft = 0; // the line's own start is the useful part, not wherever a previous long line left us
+  }, [expanded, matchIndex]);
 
   function toggle() {
     setExpanded(!expanded);
@@ -40,6 +59,7 @@ export function CodePreview({
   return (
     <div className="mt-3">
       <pre
+        ref={block}
         id={id}
         tabIndex={0}
         aria-label={`Code, ${numbered ? `lines ${startLine} to ${endLine}` : `${lines.length} lines`}`}

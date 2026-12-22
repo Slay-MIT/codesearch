@@ -91,7 +91,15 @@ createServer((req, res) => {
 
     const language = url.searchParams.get("language");
     const repo = url.searchParams.get("repo");
-    const source = q === "clearQueue" ? [LONG] : CHUNKS;
+    // "queue implementation" returns the same chunk for a prose query: it has no identifier, so
+    // nothing in it may be flagged or scrolled to.
+    // "clearQueue clearQueue": two long cards, to check each expands and scrolls on its own.
+    const source =
+      q === "clearQueue clearQueue"
+        ? [LONG, { ...LONG, chunkId: "c5", path: "other.js" }]
+        : q === "clearQueue" || q === "queue implementation"
+          ? [LONG]
+          : CHUNKS;
     const results = source.filter((c) => (!language || c.language === language) && (!repo || c.repo === repo)).map(
       toResult,
     );
