@@ -35,7 +35,9 @@ def test_malformed_config_returns_2(tmp_path, capsys):
 
 def test_unknown_repo_returns_2(config_file, capsys):
     assert cli.main(["--config", str(config_file), "--repo", "x/y"]) == 2
-    assert "x/y" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "x/y" in err
+    assert "repos.yaml" in err  # tells the user where to add it
 
 
 def _install_fakes(monkeypatch, stats, record):
