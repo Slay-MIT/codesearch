@@ -23,7 +23,9 @@ class Embedder:
         return self._model.max_seq_length - 2
 
     def count_tokens(self, text: str) -> int:
-        return len(self._model.tokenizer(text, add_special_tokens=False)["input_ids"])
+        # Counting only, so any length is fine. Without verbose=False the tokenizer announces "indexing
+        # errors" at the first line longer than the model reads, in the middle of a healthy run.
+        return len(self._model.tokenizer(text, add_special_tokens=False, verbose=False)["input_ids"])
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
