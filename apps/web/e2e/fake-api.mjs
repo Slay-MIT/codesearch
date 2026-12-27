@@ -8,9 +8,12 @@
 // /health. Two magic queries trigger the failure states: "degraded" and "down". "clearQueue"
 // returns one 60-line chunk whose definition sits at line 52, below the collapsed preview. "qwxzv"
 // is a word no chunk contains: its results are found by meaning only.
-// POST /__test/facets?mode=hang|ok makes /search/facets hang (to test that the page does not wait).
-// POST /__test/asleep?failures=N makes the next N searches fail, like an api that is still starting. It
-// answers with how many of the previous N were left, so a test can count the searches that arrived.
+// POST /__test/facets?mode=slow|ok makes /search/facets fail after 4 s, as the real one does when
+// OpenSearch hangs (to test that the results do not wait for it).
+// Two ways a host can treat a request while the api behind it starts:
+// POST /__test/asleep?failures=N answers the next N searches itself: not in JSON, and not always with the
+// same status. It returns how many of the previous N were left, so a test can count the searches that arrived.
+// POST /__test/hold?ms=N keeps every request to the api open until N ms from now.
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.PORT ?? 3101);
@@ -48,6 +51,7 @@ const LONG = {
 
 let facetsMode = "ok";
 let failuresLeft = 0;
+let heldUntil = 0;
 
 /** What the api returns for a chunk that keyword search did not find. */
 function byMeaningOnly(result) {
@@ -84,18 +88,32 @@ function tally(key) {
   return [...counts].sort((a, b) => b[1] - a[1]).map(([value, count]) => ({ value, count }));
 }
 
+/** What a host sends in the api's place: its own page or a bare text, never the api's JSON. */
+function sendAsHost(res) {
+  const [status, type, body] =
+    failuresLeft % 2 ? [503, "text/html", "<h1>Service waking up</h1>"] : [429, "text/plain", "Too Many Requests"];
+  res.writeHead(status, { "content-type": type });
+  res.end(body);
+}
+
 function send(res, status, body) {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
 }
 
 createServer((req, res) => {
+  const wait = req.url.startsWith("/search") ? heldUntil - Date.now() : 0;
+  if (wait > 0) setTimeout(() => answer(req, res), wait);
+  else answer(req, res);
+}).listen(PORT, "127.0.0.1", () => console.log(`fake api on http://127.0.0.1:${PORT}`));
+
+function answer(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const q = url.searchParams.get("q") ?? "";
 
   if (url.pathname === "/health") return send(res, 200, { status: "ok" });
   if (url.pathname === "/__test/facets" && req.method === "POST") {
-    facetsMode = url.searchParams.get("mode") === "hang" ? "hang" : "ok";
+    facetsMode = url.searchParams.get("mode") === "slow" ? "slow" : "ok";
     return send(res, 200, { facetsMode });
   }
   if (url.pathname === "/__test/asleep" && req.method === "POST") {
@@ -103,16 +121,23 @@ createServer((req, res) => {
     failuresLeft = Number(url.searchParams.get("failures"));
     return send(res, 200, { previouslyLeft });
   }
+  if (url.pathname === "/__test/hold" && req.method === "POST") {
+    heldUntil = Date.now() + Number(url.searchParams.get("ms"));
+    return send(res, 200, { heldUntil });
+  }
   if (url.pathname === "/search/facets") {
-    if (facetsMode === "hang") return; // never answers: the web app's 3 s timeout must kick in
+    if (facetsMode === "slow") {
+      return setTimeout(() => send(res, 502, { statusCode: 502, message: "facets are unavailable" }), 4_000);
+    }
     return send(res, 200, { languages: tally("language"), repos: tally("repo") });
   }
   if (url.pathname === "/search") {
     if (!q) return send(res, 400, { statusCode: 400, message: "q is required" });
-    if (q === "down") return send(res, 503, { statusCode: 503, message: "both stores down" });
+    if (q === "down") return send(res, 502, { statusCode: 502, message: "both stores down" }); // the api's own answer
     if (failuresLeft > 0) {
+      sendAsHost(res);
       failuresLeft--;
-      return send(res, 503, { statusCode: 503, message: "starting up" });
+      return;
     }
 
     const language = url.searchParams.get("language");
@@ -138,4 +163,4 @@ createServer((req, res) => {
     });
   }
   send(res, 404, { statusCode: 404, message: "not found" });
-}).listen(PORT, "127.0.0.1", () => console.log(`fake api on http://127.0.0.1:${PORT}`));
+}

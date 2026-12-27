@@ -3,6 +3,7 @@
  * cast: it crosses a network boundary, and a shape mismatch (api and web deployed
  * out of step) should become a clear error, not a crash deep inside a component.
  */
+import { API_TIMEOUT_MS } from "./config";
 import type { Filters } from "./filters";
 
 export type Signal = "lexical" | "semantic" | "popularity" | "recency";
@@ -41,8 +42,11 @@ export interface SearchResponse {
   results: SearchResult[];
 }
 
-/** `bad_request`: the query was rejected (400). `unavailable`: api or its stores are down. */
-export type SearchErrorKind = "bad_request" | "unavailable" | "unexpected";
+/**
+ * `bad_request`: the query was rejected (400). `not_ready`: no answer from the api itself, which may only be
+ * starting. `unavailable`: the api answered that both its stores are down.
+ */
+export type SearchErrorKind = "bad_request" | "not_ready" | "unavailable" | "unexpected";
 
 export class SearchError extends Error {
   constructor(
@@ -143,15 +147,10 @@ export function isMeaningOnly({ degraded, results }: SearchResponse): boolean {
 }
 
 /** Nest errors look like `{ statusCode, message: string | string[], error }`. */
-async function errorMessage(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { message?: unknown };
-    if (Array.isArray(body.message)) return body.message.join("; ");
-    if (typeof body.message === "string") return body.message;
-  } catch {
-    // not JSON: fall through to the status line
-  }
-  return `HTTP ${res.status}`;
+function errorMessage(status: number, body: unknown): string {
+  const message = (body as { message?: unknown } | null)?.message;
+  if (Array.isArray(message)) return message.join("; ");
+  return typeof message === "string" ? message : `HTTP ${status}`;
 }
 
 export interface SearchOptions {
@@ -174,26 +173,26 @@ export async function fetchSearch(query: string, opts: SearchOptions): Promise<S
   let res: Response;
   try {
     // no-store: ranking results depend on live data, so Next must not cache them.
-    res = await fetchFn(url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    res = await fetchFn(url, { cache: "no-store", signal: AbortSignal.timeout(API_TIMEOUT_MS) });
   } catch {
-    throw new SearchError("unavailable", "Could not reach the search API.");
+    throw new SearchError("not_ready", "Could not reach the search API.");
   }
 
-  if (res.status === 400) throw new SearchError("bad_request", await errorMessage(res));
-  if (res.status === 502 || res.status === 503 || res.status === 504) {
-    throw new SearchError(
-      "unavailable",
-      "The search backend is down (OpenSearch and Postgres are both unreachable).",
-    );
-  }
-  if (!res.ok) throw new SearchError("unexpected", `Search failed: ${await errorMessage(res)}`);
-
+  // The api answers in JSON, errors included. Anything else comes from something in front of it, such as a host
+  // that is still starting it, whatever the status says. (`/search` itself never sends a 429, 503 or 504.)
+  const notReady = () => new SearchError("not_ready", "The search API is not ready.");
+  if ([429, 503, 504].includes(res.status)) throw notReady();
   let body: unknown;
   try {
     body = await res.json();
   } catch {
-    // The api only ever sends JSON: something in front of it answered, like a host's "starting up" page.
-    throw new SearchError("unavailable", "The search API is not ready.");
+    throw notReady();
   }
+
+  if (res.status === 400) throw new SearchError("bad_request", errorMessage(res.status, body));
+  if (res.status === 502) {
+    throw new SearchError("unavailable", "The search backend is down (OpenSearch and Postgres are both unreachable).");
+  }
+  if (!res.ok) throw new SearchError("unexpected", `Search failed: ${errorMessage(res.status, body)}`);
   return parseSearchResponse(body);
 }

@@ -1,4 +1,11 @@
-import { type Locator, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
+
+// The fake api is shared: without this, one failing test leaves it broken for the ones after it.
+test.beforeEach(async ({ request }) => {
+  for (const reset of ["facets?mode=ok", "asleep?failures=0", "hold?ms=0"]) {
+    await request.post(`http://127.0.0.1:3101/__test/${reset}`);
+  }
+});
 
 /**
  * One smoke test for the whole UI, run in a real browser against the production build and a fake
@@ -193,10 +200,10 @@ test("two long results expand and scroll independently", async ({ page }) => {
 
 test("results do not wait for the filter options", async ({ page, request }) => {
   const facets = (mode: string) => request.post(`http://127.0.0.1:3101/__test/facets?mode=${mode}`);
-  await facets("hang"); // /search/facets never answers; the web app gives up after 3 s
+  await facets("slow"); // /search/facets fails after 4 s
   try {
     await page.goto("/?q=retry&language=py", { waitUntil: "commit" });
-    // Well inside the facets timeout: the search did not queue behind them.
+    // Well before the facets fail: the search did not queue behind them.
     await expect(page.getByRole("article")).toHaveCount(2, { timeout: 2_500 });
 
     // Once the facets give up, the applied filter is kept and said so, and survives a new search.
@@ -209,16 +216,36 @@ test("results do not wait for the filter options", async ({ page, request }) => 
   }
 });
 
+/** The page is waiting, not broken: a calm status while it retries, and the red alert only once it gives up. */
+const waitingNotice = (page: Page) => page.getByRole("status").filter({ hasText: "Waiting for the search service" });
+const unavailableAlert = (page: Page) => page.getByRole("alert").filter({ hasText: "Search is unavailable" });
+
 test("a search made while the api is starting up finishes by itself", async ({ page, request }) => {
+  // The host answers for the api: once with a 429, once with a 503, neither in JSON.
   await request.post("http://127.0.0.1:3101/__test/asleep?failures=2");
   await page.goto("/?q=retry&language=py");
 
-  const notice = page.getByRole("alert").filter({ hasText: "Search is unavailable" });
-  await expect(notice).toContainText("This page keeps trying");
+  await expect(waitingNotice(page)).toContainText("This page keeps trying");
+  await expect(unavailableAlert(page)).toHaveCount(0);
   // No click and no reload from here on: two failed attempts, then the results.
   await expect(page.getByRole("article")).toHaveCount(2, { timeout: 15_000 });
-  await expect(notice).toHaveCount(0);
+  await expect(waitingNotice(page)).toHaveCount(0);
   await expect(page).toHaveURL(/q=retry&language=py/);
+});
+
+test("while the host holds the request to start the api, the page explains the wait", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3101/__test/hold?ms=6000");
+  await page.goto("/?q=retry", { waitUntil: "commit" });
+
+  const hint = page.getByText("The search service may be starting up");
+  await expect(page.getByLabel("Searching")).toBeVisible();
+  await expect(hint).toBeHidden(); // an ordinary search is over long before this shows
+  await expect(hint).toBeVisible();
+
+  await expect(page.getByRole("article")).toHaveCount(3);
+  await expect(hint).toHaveCount(0);
+  // The filters waited as long as the search did, so they are there too.
+  await expect(page.getByLabel("Language").locator("option")).toHaveText(["All languages", "py (2)", "ts (1)"]);
 });
 
 test("the page gives up after 12 more attempts instead of asking a dead api forever", async ({ page, request }) => {
@@ -227,13 +254,14 @@ test("the page gives up after 12 more attempts instead of asking a dead api fore
   await asleep(1000);
   await page.clock.install(); // to skip the 5 s waits
   await page.goto("/?q=retry");
+  await expect(waitingNotice(page)).toBeVisible();
 
-  const notice = page.getByRole("alert").filter({ hasText: "Search is unavailable" });
   const skipOneWait = () => page.clock.fastForward(5_000);
   await expect(async () => {
     await skipOneWait();
-    await expect(notice).toContainText("still not answering", { timeout: 1 });
+    await expect(unavailableAlert(page)).toContainText("still not answering", { timeout: 1 });
   }).toPass({ intervals: [200], timeout: 25_000 });
+  await expect(waitingNotice(page)).toHaveCount(0);
 
   for (let i = 0; i < 3; i++) await skipOneWait(); // nothing may be scheduled any more
   await page.waitForTimeout(500);

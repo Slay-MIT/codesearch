@@ -2,6 +2,7 @@
  * The values the language/repo dropdowns offer: whatever exists in the index, from the api's
  * `GET /search/facets`. They are fetched, not hard-coded, so the UI follows the corpus as it grows.
  */
+import { API_TIMEOUT_MS } from "./config";
 
 export interface FacetValue {
   value: string;
@@ -41,14 +42,14 @@ export interface FacetOptions {
 
 /**
  * Filters are a convenience, so any failure (api down, slow, odd response) yields null and the
- * search box still works. A short timeout keeps a slow api from delaying the whole page.
+ * search box still works. Waiting for them delays nothing: the filter row streams in on its own.
  */
 export async function fetchFacets(opts: FacetOptions): Promise<Facets | null> {
   const { baseUrl, fetchFn = fetch } = opts;
   try {
     const res = await fetchFn(new URL("/search/facets", baseUrl), {
       cache: "no-store",
-      signal: AbortSignal.timeout(3_000),
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     return parseFacets(await res.json());

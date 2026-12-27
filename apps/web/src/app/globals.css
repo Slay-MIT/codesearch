@@ -1,1 +1,13 @@
 @import "tailwindcss";
+
+@theme {
+  /* Shows an `invisible` element after 4 seconds. In CSS because the loading placeholder is server-rendered HTML
+     that React does not hydrate while its content is on the way: a timer in a component would never run. */
+  --animate-appear-late: appear-late 0s 4s forwards;
+
+  @keyframes appear-late {
+    to {
+      visibility: visible;
+    }
+  }
+}
