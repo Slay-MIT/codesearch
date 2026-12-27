@@ -43,7 +43,7 @@ eval stores still hold the old Markdown ranges):
   idempotent, but never deletes: 15 of those chunks are zod symlink duplicates that the
   worker no longer produces.
 
-`apps/api` (NestJS 11) — 213 unit + 28 integration tests passing: validated
+`apps/api` (NestJS 11) — 213 unit + 29 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
 `GET /ready` (`health/`: OpenSearch index + Postgres + embedding-model warm-up,
 per-check 5 s timeout, 503 naming the failing check, the reason only in the log; Redis deliberately excluded),
@@ -78,10 +78,11 @@ badge math, formatting, filters, facets, `isMeaningOnly`; `src/components/` = fo
 The web UI bundle is done.
 
 CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
-integration tests, **api integration tests** (all 241 api tests, real OpenSearch + pgvector, model
+integration tests, **api integration tests** (all 242 api tests, real OpenSearch + pgvector, model
 cached), **Playwright e2e** (browser cached, report uploaded on failure), **docker-stack** (builds the
 three images, the worker image indexes p-limit into empty stores, then the api and web images must
-answer a search), and Gitleaks + CodeQL.
+answer a search), and Gitleaks + CodeQL. Both integration jobs run on three version pairs: local (OpenSearch 2.17.0,
+pg16) and the oldest and newest Aiven can create with Neon's default (2.19.9 and 3.8.0, pg18): 13 checks in all.
 
 Docker (built 2026-12-19): `apps/api/Dockerfile` (model baked in, 618 MB, **231 MiB idle / 279 MiB
 peak** at 20 concurrent searches), `apps/web/Dockerfile` (Next standalone, 367 MB, ~35 MiB),

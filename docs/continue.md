@@ -12,10 +12,10 @@ Updated 2026-12-27. Read this first in a new session, then `CLAUDE.md` and `docs
 - **Built and tested:** ingestion (archive download, chunking with exact line ranges, `defines` names, window
   embeddings, dual write); api (`/search` with fusion and degraded mode, `/search/facets`, `/health`, `/ready`);
   web UI (filters, expandable numbered previews, retry while the api starts); ranking evaluation (held-out nDCG@10
-  0.533 → 0.614); Docker images + Compose; CI with 9 checks; load test (50 searches/s at p95 15 ms on 1 CPU / 512 MB);
+  0.533 → 0.614); Docker images + Compose; CI with 13 checks, on the versions the hosts run too; load test (50 searches/s at p95 15 ms on 1 CPU / 512 MB);
   hosting kit (`render.yaml`, `apps/web/vercel.json`, `docs/deploy.md`); a note when the results shown were found by meaning only.
-- **Tests:** api **213 unit + 28 integration**, worker **170 unit + 15 integration**, web **74 unit + 10 browser**.
-- **Pull requests:** #23 to #27 are merged into `main`. `gh pr list` shows what is waiting for the owner's review.
+- **Tests:** the counts per package are in `CLAUDE.md`, "Current status".
+- **Pull requests:** #23 to #29 are merged into `main`. `gh pr list` shows what is waiting for the owner's review.
 - **Local dev stores:** keyword index `code_chunks_v2` (set `OPENSEARCH_INDEX=code_chunks_v2` for the api, also before
   `docker compose`); `chunk_windows` is filled. The old `code_chunks` index is kept, unused.
 
