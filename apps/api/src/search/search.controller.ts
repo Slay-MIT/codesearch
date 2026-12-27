@@ -1,4 +1,4 @@
-import { BadGatewayException, Controller, Get, Inject, Query } from "@nestjs/common";
+import { BadGatewayException, Controller, Get, Inject, Logger, Query } from "@nestjs/common";
 import {
   FACET_SOURCE,
   Facets,
@@ -14,13 +14,20 @@ import {
 import { parseSearchParams } from "./search-params";
 import { SearchResponse, SearchService } from "./search.service";
 
-/** A store or the model failed: upstream (502). Anything else is a bug (500). */
-async function mapUpstreamErrors<T>(work: () => Promise<T>): Promise<T> {
+const logger = new Logger("Search");
+
+/**
+ * A store or the model failed: upstream (502). Anything else is a bug (500).
+ * The cause goes to the log and not to the caller: driver errors name hosts,
+ * users and indexes, which a public response must not reveal.
+ */
+async function mapUpstreamErrors<T>(what: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (err) {
-    if (err instanceof RetrievalError) throw new BadGatewayException(err.message);
-    throw err;
+    if (!(err instanceof RetrievalError)) throw err;
+    logger.error(`${what} failed: ${err.message}`);
+    throw new BadGatewayException(`${what} is unavailable`);
   }
 }
 
@@ -42,13 +49,13 @@ export class SearchController {
   @Get()
   fusedSearch(@Query() query: Record<string, unknown>): Promise<SearchResponse> {
     const { q, filters, limit } = parseSearchParams(query);
-    return mapUpstreamErrors(() => this.search.search(q, filters, limit));
+    return mapUpstreamErrors("search", () => this.search.search(q, filters, limit));
   }
 
   /** The filter values that exist in the index (for the UI's language/repo dropdowns). */
   @Get("facets")
   facets(): Promise<Facets> {
-    return mapUpstreamErrors(() => this.facetSource.facets());
+    return mapUpstreamErrors("filter list", () => this.facetSource.facets());
   }
 
   @Get("lexical")
@@ -56,7 +63,7 @@ export class SearchController {
     @Query() query: Record<string, unknown>,
   ): Promise<{ query: string; count: number; results: LexicalHit[] }> {
     const { q, filters, limit } = parseSearchParams(query);
-    return mapUpstreamErrors(async () => {
+    return mapUpstreamErrors("keyword search", async () => {
       const results = await this.lexical.search(q, filters, limit);
       return { query: q, count: results.length, results };
     });
@@ -67,7 +74,7 @@ export class SearchController {
     @Query() query: Record<string, unknown>,
   ): Promise<{ query: string; count: number; results: SemanticHit[] }> {
     const { q, filters, limit } = parseSearchParams(query);
-    return mapUpstreamErrors(async () => {
+    return mapUpstreamErrors("semantic search", async () => {
       const results = await this.semantic.search(q, filters, limit);
       return { query: q, count: results.length, results };
     });

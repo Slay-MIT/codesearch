@@ -82,7 +82,7 @@ describe("search debug endpoints", () => {
       lexical.mockRejectedValue(new LexicalSearchError("os down"));
       semantic.mockRejectedValue(new EmbeddingError("model failed"));
       const res = await request(app.getHttpServer()).get("/search").query({ q: "x" }).expect(502);
-      expect(res.body.message).toMatch(/all retrievers failed/);
+      expect(res.body.message).toBe("search is unavailable");
     });
 
     it("400 on bad input without touching either retriever", async () => {
@@ -121,9 +121,10 @@ describe("search debug endpoints", () => {
     });
 
     it("502 when OpenSearch is unreachable (upstream failure, not a client error)", async () => {
-      lexical.mockRejectedValue(new LexicalSearchError("OpenSearch unreachable"));
+      lexical.mockRejectedValue(new LexicalSearchError("OpenSearch unreachable at http://10.0.0.7:9200"));
       const res = await request(app.getHttpServer()).get("/search/lexical").query({ q: "x" }).expect(502);
-      expect(res.body.message).toMatch(/unreachable/);
+      expect(res.body.message).toBe("keyword search is unavailable");
+      expect(JSON.stringify(res.body)).not.toContain("10.0.0.7"); // the cause is logged, not returned
     });
 
     it("500 for unexpected errors (bugs must not be disguised as upstream failures)", async () => {
@@ -157,12 +158,13 @@ describe("search debug endpoints", () => {
     });
 
     it.each([
-      ["pgvector is down", new SemanticSearchError("pgvector query failed")],
+      ["pgvector is down", new SemanticSearchError('password authentication failed for user "owner"')],
       ["the model can't load", new EmbeddingError("could not load embedding model")],
     ])("502 when %s", async (_, err) => {
       semantic.mockRejectedValue(err);
       const res = await request(app.getHttpServer()).get("/search/semantic").query({ q: "x" }).expect(502);
-      expect(res.body.message).toBe(err.message);
+      expect(res.body.message).toBe("semantic search is unavailable");
+      expect(JSON.stringify(res.body)).not.toContain(err.message);
     });
 
     it("500 for unexpected errors", async () => {

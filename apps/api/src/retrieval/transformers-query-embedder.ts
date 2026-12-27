@@ -13,6 +13,13 @@ export const EMBEDDING_DIM = 384;
  * like `RateLimiter`. test/embedding-parity.integration-spec.ts enforces this.
  */
 export const EMBEDDING_DTYPE = "fp32";
+/**
+ * One thread per embedding. By default the runtime starts one per CPU core of the *host*,
+ * and they busy-wait: in a container limited to a fraction of those cores they use up the
+ * CPU quota by themselves. Measured on a 24-core machine, p50 of a whole search: 598 -> 20 ms
+ * with 1 CPU, 5.6 -> 0.3 s with 0.1 CPU. Without a limit it costs 0.3 ms on a short query.
+ */
+const EMBEDDING_THREADS = 1;
 
 interface Tensor {
   data: ArrayLike<number>;
@@ -39,6 +46,7 @@ export async function loadExtractor(): Promise<Extractor> {
   );
   const extract = await pipeline("feature-extraction", EMBEDDING_MODEL, {
     dtype: EMBEDDING_DTYPE,
+    session_options: { intraOpNumThreads: EMBEDDING_THREADS },
   });
   return extract as unknown as Extractor;
 }

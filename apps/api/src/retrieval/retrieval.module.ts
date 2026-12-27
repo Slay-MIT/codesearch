@@ -1,8 +1,9 @@
 import { Inject, Module, OnModuleDestroy } from "@nestjs/common";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { APP_CONFIG, AppConfig } from "../config/app-config";
 import { OpenSearchFacetSource } from "./opensearch-facets";
 import { OpenSearchLexicalRetriever } from "./opensearch-lexical.retriever";
+import { createPool } from "./pg-pool";
 import { PgvectorSemanticRetriever } from "./pgvector-semantic.retriever";
 import { TransformersQueryEmbedder } from "./transformers-query-embedder";
 import {
@@ -14,7 +15,6 @@ import {
 } from "./types";
 
 export const PG_POOL = Symbol("PG_POOL");
-const DB_TIMEOUT_MS = 5000;
 
 @Module({
   providers: [
@@ -30,16 +30,9 @@ const DB_TIMEOUT_MS = 5000;
       useFactory: (cfg: AppConfig) => new OpenSearchFacetSource(cfg.opensearchHost, cfg.opensearchIndex),
     },
     {
-      // Connects lazily on first query, so booting never needs Postgres up.
       provide: PG_POOL,
       inject: [APP_CONFIG],
-      useFactory: (cfg: AppConfig) =>
-        new Pool({
-          connectionString: cfg.postgresDsn,
-          max: 10,
-          connectionTimeoutMillis: DB_TIMEOUT_MS,
-          statement_timeout: DB_TIMEOUT_MS,
-        }),
+      useFactory: (cfg: AppConfig) => createPool(cfg.postgresDsn),
     },
     // One embedder per process: the model is loaded once, on the first query.
     { provide: QUERY_EMBEDDER, useFactory: () => new TransformersQueryEmbedder() },
