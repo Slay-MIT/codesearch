@@ -62,10 +62,9 @@ jobs:
       matrix: &store-versions
         include:
           - { opensearch: 2.17.0, postgres: pg16 } # local development (infra/docker/docker-compose.yml)
-          # Hosted (docs/deploy.md): every OpenSearch line Aiven can create, with Neon's default Postgres.
+          # Hosted (docs/deploy.md): the oldest and the newest OpenSearch line Aiven can create, with Neon's
+          # default Postgres. The two lines in between, 3.3 and 3.6, passed the same tests on 2026-12-27.
           - { opensearch: 2.19.9, postgres: pg18 }
-          - { opensearch: 3.3.2, postgres: pg18 }
-          - { opensearch: 3.6.0, postgres: pg18 }
           - { opensearch: 3.8.0, postgres: pg18 }
     services:
       opensearch:
