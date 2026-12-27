@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { RetrieverName } from "../lib/search";
 
 const SIDE: Record<RetrieverName, string> = {
@@ -16,11 +17,12 @@ export function DegradedBanner({ degraded }: { degraded: RetrieverName[] }) {
   );
 }
 
-export function ErrorNotice({ title, message }: { title: string; message: string }) {
+export function ErrorNotice({ title, message, children }: { title: string; message: string; children?: ReactNode }) {
   return (
     <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
       <p className="font-medium">{title}</p>
       <p className="mt-0.5">{message}</p>
+      {children}
     </div>
   );
 }

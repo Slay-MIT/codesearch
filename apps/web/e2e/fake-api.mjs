@@ -8,6 +8,7 @@
 // /health. Two magic queries trigger the failure states: "degraded" and "down". "clearQueue"
 // returns one 60-line chunk whose definition sits at line 52, below the collapsed preview.
 // POST /__test/facets?mode=hang|ok makes /search/facets hang (to test that the page does not wait).
+// POST /__test/asleep?failures=N makes the next N searches fail, like an api that is still starting.
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.PORT ?? 3101);
@@ -44,6 +45,7 @@ const LONG = {
 };
 
 let facetsMode = "ok";
+let failuresLeft = 0;
 
 function toResult(c, rank) {
   // Fixed, plausible numbers: lexical dominates, then recency, semantic, popularity.
@@ -81,6 +83,10 @@ createServer((req, res) => {
     facetsMode = url.searchParams.get("mode") === "hang" ? "hang" : "ok";
     return send(res, 200, { facetsMode });
   }
+  if (url.pathname === "/__test/asleep" && req.method === "POST") {
+    failuresLeft = Number(url.searchParams.get("failures"));
+    return send(res, 200, { failuresLeft });
+  }
   if (url.pathname === "/search/facets") {
     if (facetsMode === "hang") return; // never answers: the web app's 3 s timeout must kick in
     return send(res, 200, { languages: tally("language"), repos: tally("repo") });
@@ -88,6 +94,10 @@ createServer((req, res) => {
   if (url.pathname === "/search") {
     if (!q) return send(res, 400, { statusCode: 400, message: "q is required" });
     if (q === "down") return send(res, 503, { statusCode: 503, message: "both stores down" });
+    if (failuresLeft > 0) {
+      failuresLeft--;
+      return send(res, 503, { statusCode: 503, message: "starting up" });
+    }
 
     const language = url.searchParams.get("language");
     const repo = url.searchParams.get("repo");

@@ -208,3 +208,15 @@ test("results do not wait for the filter options", async ({ page, request }) => 
     await facets("ok");
   }
 });
+
+test("a search made while the api is starting up finishes by itself", async ({ page, request }) => {
+  await request.post("http://127.0.0.1:3101/__test/asleep?failures=2");
+  await page.goto("/?q=retry&language=py");
+
+  const notice = page.getByRole("alert").filter({ hasText: "Search is unavailable" });
+  await expect(notice).toContainText("This page keeps trying");
+  // No click and no reload from here on: two failed attempts, then the results.
+  await expect(page.getByRole("article")).toHaveCount(2, { timeout: 15_000 });
+  await expect(notice).toHaveCount(0);
+  await expect(page).toHaveURL(/q=retry&language=py/);
+});

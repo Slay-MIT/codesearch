@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { DegradedBanner, ErrorNotice, ResultsSkeleton } from "../components/Notices";
 import { ResultCard } from "../components/ResultCard";
+import { RetryWhileUnavailable } from "../components/RetryWhileUnavailable";
 import { SearchForm } from "../components/SearchForm";
 import { apiBaseUrl } from "../lib/config";
 import { fetchFacets } from "../lib/facets";
@@ -86,7 +87,11 @@ async function Results({ q, filters }: { q: string; filters: Filters }) {
   } catch (err) {
     if (!(err instanceof SearchError)) throw err; // a bug: let Next show its error page
     const title = err.kind === "bad_request" ? "That query was rejected" : "Search is unavailable";
-    return <ErrorNotice title={title} message={err.message} />;
+    return (
+      <ErrorNotice title={title} message={err.message}>
+        {err.kind === "unavailable" && <RetryWhileUnavailable />}
+      </ErrorNotice>
+    );
   }
 
   const now = new Date();
