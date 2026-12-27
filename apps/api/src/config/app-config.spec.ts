@@ -43,6 +43,7 @@ describe("loadConfig", () => {
   it.each([
     ["an unparsable URL", "postgresql://owner:hunter2@db:notaport/x"],
     ["a stray % in the password", "postgresql://owner:hunter2%@db/x"],
+    ["a password cut in half by an unencoded /", "postgresql://owner:p@ss/hunter2@db/x"],
   ])("never repeats a password when it rejects %s", (_, dsn) => {
     let message = "";
     try {

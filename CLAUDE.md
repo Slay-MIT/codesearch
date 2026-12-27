@@ -15,8 +15,7 @@ How to run everything locally, end to end, with a checklist of what to try: `doc
 **Starting a new session? Read `docs/continue.md` first** (state, setup checks,
 remaining steps with model + time for each, session plan).
 
-`services/ingestion-worker` (Python) — 165 unit tests passing (2026-12-22; 15 integration tests, last
-run green before that). `chunk_markdown` numbers chunks from the source lines since 2026-12-22 (dev and
+`services/ingestion-worker` (Python) — 170 unit + 15 integration tests passing (2026-12-27). `chunk_markdown` numbers chunks from the source lines since 2026-12-22 (dev and
 eval stores still hold the old Markdown ranges):
 - `config.py`, `chunker.py`, `github_fetcher.py` (`iter_files`: content from one
   repo archive, 2 requests per repo in total; `list_files`: tree only, for `--dry-run`;
@@ -44,12 +43,14 @@ eval stores still hold the old Markdown ranges):
   idempotent, but never deletes: 15 of those chunks are zod symlink duplicates that the
   worker no longer produces.
 
-`apps/api` (NestJS 11) — 192 unit + 27 integration tests passing: validated
+`apps/api` (NestJS 11) — 212 unit + 28 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
 `GET /ready` (`health/`: OpenSearch index + Postgres + embedding-model warm-up,
-per-check 5 s timeout, 503 + report if any fails; Redis deliberately excluded),
-`retrieval/` (ports in `types.ts`; `OpenSearchLexicalRetriever`, native
-`fetch`, no SDK; `TransformersQueryEmbedder`, which runs the ONNX model in-process
+per-check 5 s timeout, 503 naming the failing check, the reason only in the log; Redis deliberately excluded),
+`common/error-reason.ts` (an error in words, with `fetch`'s hidden `cause`),
+`retrieval/` (ports in `types.ts`; `opensearch-http.ts` = the only place that talks to OpenSearch (login from the
+URL into a header, one error path); `pg-pool.ts` = the only place that creates a Postgres pool (survives closed idle
+connections); `OpenSearchLexicalRetriever`, native `fetch`, no SDK; `TransformersQueryEmbedder`, which runs the ONNX model in-process
 and loads it on the first query; `PgvectorSemanticRetriever`, `pg` Pool, cosine), `search/`
 (DEBUG endpoints `GET /search/lexical` (raw BM25) and `GET /search/semantic`
 (cosine `similarity`); `GET /search/facets` = the languages and repos in the index, for
@@ -65,9 +66,10 @@ Tuned 2026-12-19 (`docs/ranking-evaluation.md`, "Tuning log"): nDCG@10 dev 0.546
 0.533 -> 0.614, both beyond noise; the fusion weights are unchanged, the gains are retrieval fixes. The test
 split is now spent: further tuning needs new held-out queries.
 
-`apps/web` (Next 16, React 19, Tailwind 4) — 70 unit tests (Jest, pure logic only) + 3
-Playwright tests (smoke walkthrough; long result expands in place; results don't wait for a hanging
-facets call). `CodePreview` is the only client component (expand/collapse toggle, no fetching);
+`apps/web` (Next 16, React 19, Tailwind 4) — 70 unit tests (Jest, pure logic only) + 9
+Playwright tests (smoke walkthrough; expanding long results; results don't wait for a hanging facets call; a page
+opened while the api starts recovers by itself, and gives up after 12 more attempts). Client components: `CodePreview` (expand/collapse, no fetching) and
+`RetryWhileUnavailable` (`router.refresh()` every 5 s, 12 times, when the api does not answer);
 facets are passed as a promise and the filter row streams in under its own Suspense: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
 the api's `GET /search` and `GET /search/facets` during rendering via `API_URL` (default
 `http://localhost:3001`; server-side only). `src/lib/` = response validation, error mapping,
@@ -76,7 +78,7 @@ badge math, formatting, filters, facets; `src/components/` = form with filters, 
 The web UI bundle is done.
 
 CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
-integration tests, **api integration tests** (all 219 api tests, real OpenSearch + pgvector, model
+integration tests, **api integration tests** (all 240 api tests, real OpenSearch + pgvector, model
 cached), **Playwright e2e** (browser cached, report uploaded on failure), **docker-stack** (builds the
 three images, the worker image indexes p-limit into empty stores, then the api and web images must
 answer a search), and Gitleaks + CodeQL.
@@ -87,8 +89,14 @@ peak** at 20 concurrent searches), `apps/web/Dockerfile` (Next standalone, 367 M
 `src.cli`). `infra/docker/docker-compose.yml`: no profile = stores only; `--profile app` = api + web;
 `--profile worker` = the worker, run on demand.
 
-**Not yet built:** on-demand indexing, re-index with deletion, vector index; Redis cache;
-hosting (options researched: `docs/hosting-options.md`; the api fits a 512 MB instance); Terraform.
+Performance (2026-12-27, `docs/performance.md`, script `infra/load/search.js`): at 1 CPU / 512 MB, 50 searches/s with
+p50 12 ms and p95 15 ms; it queues at about 110/s. At 0.1 CPU: 4/s at p95 191 ms, ready in 9.5 s.
+
+Hosting kit (2026-12-27, **not deployed yet**): `render.yaml` (api on Render free), `apps/web/vercel.json`,
+`docs/deploy.md` (Neon + Aiven + Render + Vercel). Rehearsed locally against stores with TLS and passwords.
+
+**Not yet built:** the live deployment (needs the owner's accounts); on-demand indexing, re-index with deletion,
+vector index; Redis cache; Terraform.
 
 ## Local dev commands
 
@@ -129,6 +137,10 @@ docker compose -f infra/docker/docker-compose.yml --profile app up -d --build --
 docker compose -f infra/docker/docker-compose.yml --profile worker run --rm worker src.cli --repo owner/name
 docker compose -f infra/docker/docker-compose.yml --profile app rm -sf api web          # stop the app, keep stores
 docker stats --no-stream                                                                 # memory per container
+
+# load test (app running; nothing else busy on the machine). Details: docs/performance.md
+docker update --cpus 1 --memory 512m --memory-swap 512m codesearch-api
+docker run --rm --network codesearch_default -v "${PWD}/infra/load:/load:ro" grafana/k6 run --quiet /load/search.js
 ```
 
 ## Rules specific to this project
@@ -215,6 +227,18 @@ docker stats --no-stream                                                        
   the old repo typed in). The e2e test runs against `e2e/fake-api.mjs`, which must keep the
   api's JSON shape (`parseSearchResponse` rejects drift); the real stack is covered by the
   api integration tests and a manual smoke run. Language values are file extensions (`ts`, `md`).
+- **What the public sees.** `/search` and `/ready` are open to anyone once hosted: responses carry a generic message or
+  the name of the failing check, never upstream error text (it can hold host names, user names and logins).
+  Log the reason with `errorReason`. Config errors name the variable, never its value.
+- OpenSearch calls go through `opensearch-http.ts` and Postgres pools through `createPool`: a bare `new Pool()` without
+  an `error` listener ends the process when the server closes an idle connection.
+- `EMBEDDING_THREADS` stays 1. onnxruntime sizes its pool from the host's cores and spins, which burns a container's CPU
+  limit (p95 599 ms instead of 17 ms). Changing it needs a new load test *with* a CPU limit; a laptop without one
+  shows the opposite.
+- Load-test numbers: run k6 with nothing else busy, repeat, and publish only what the runs agree on. The warm-up may
+  not be faster than the first step (it once overloaded the old build and left a queue).
+- Hosting: `render.yaml` deploys on changes under its `buildFilter.paths`; a new package the api needs must be added
+  there too. Its health check is `/health`, never `/ready`. Secrets are `sync: false`, never values.
 - Known limitation: no stemming (`request` ≠ `requests`); tracked in the roadmap.
 - Ranking (`src/ranking/`) stays pure: no I/O, and time is passed in as `now`.
   Any change to a normaliser or weight must update `docs/ranking.md`, and must
@@ -227,7 +251,8 @@ docker stats --no-stream                                                        
   declares its own `permissions` (incl. `security-events: write`) so CodeQL can
   upload results; keep permissions per-job, never repo-wide. CodeQL "default
   setup" must stay off (it conflicts with the workflow-based scan).
-- Git/PRs: PRs are stacked (base = parent branch) and GitHub merges them into
+- Git/PRs: the owner reviews and merges. Never merge, enable auto-merge, force-push, push to `main`, deploy, release
+  or change repository settings without being asked. PRs are stacked (base = parent branch) and GitHub merges them into
   their *base*, not `main`. Merge parents first and retarget the child to `main`.
   Check a PR is still open before pushing more commits to its branch (two doc
   commits once landed on a branch after it had merged and never reached `main`).

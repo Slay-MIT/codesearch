@@ -11,10 +11,11 @@ with the second but blurs exact names. CodeSearch runs both on every query over 
 repositories (Python, JavaScript, TypeScript, Go), fuses the two lists with a custom ranking layer, and
 shows each result's score broken down into its signals.
 
-![Search results for HTTPAdapter: the class definition in psf/requests ranks first, with line numbers, the matching line flagged, and bars showing the keyword, meaning, recency and popularity shares of its score](docs/images/search-identifier.png)
+![Three searches in the web app. HTTPAdapter: the class definition in psf/requests ranks first, with the matching line flagged and bars showing the keyword, meaning, recency and popularity shares of its score. A plain-English question: the progress-bar guide of httpx. middleware, filtered to Go: gorilla/mux](docs/images/search-demo.gif)
 
 - **An exact name:** in the indexed corpus, `HTTPAdapter` ranks the chunk of `psf/requests`
-  `adapters.py` that defines `class HTTPAdapter(BaseAdapter)` first, with the definition line flagged.
+  `adapters.py` that defines `class HTTPAdapter(BaseAdapter)` first, with the definition line flagged
+  ([screenshot](docs/images/search-identifier.png)).
 - **A question:** *"show a progress bar while a long task runs"* returns the httpx progress-bar guide,
   `click`'s `progressbar` implementation and its example, though none of them uses that sentence
   ([screenshot](docs/images/search-natural-language.png)).
@@ -36,8 +37,10 @@ shows each result's score broken down into its signals.
   works), and each result links to its lines on GitHub. Filter options load alongside the search and
   never delay the results.
 - **Degrades instead of failing.** If one store is down you still get the other side's results,
-  clearly marked as partial; if the api is down the page says so. `/health` is liveness, `/ready`
-  checks every dependency.
+  clearly marked as partial; if the api is down or still starting, the page says so and keeps trying by
+  itself. `/health` is liveness, `/ready` checks every dependency.
+- **Fast on small hardware.** On 1 CPU and 512 MB the api answers 50 searches a second, 95% of them within
+  15 ms ([how it was measured](#performance)).
 - **Quality is measured, not eyeballed.** 60 labelled queries score ranking changes offline, and a
   unit test fails if fusion quality on the frozen candidate set drops below its floor.
 
@@ -81,6 +84,11 @@ pnpm --filter web dev    # terminal 2: open http://localhost:3000
 
 The full walkthrough (what each step does, what to try, how to check every feature, and
 troubleshooting) is in [`docs/try-it.md`](docs/try-it.md).
+
+### On free hosting
+
+[`docs/deploy.md`](docs/deploy.md) puts a public, read-only instance online with four free plans: web on Vercel,
+api on Render (from [`render.yaml`](render.yaml)), Postgres on Neon and OpenSearch on Aiven.
 
 ## How it works
 
@@ -170,6 +178,24 @@ differences. The scores replay a frozen capture of retriever output (`candidates
 measure fusion; a live retrieval change needs a new capture. Method, every experiment (including the
 failed ones) and all limitations: [`docs/ranking-evaluation.md`](docs/ranking-evaluation.md).
 
+## Performance
+
+A whole `GET /search` (embed the query, ask both stores, fuse, explain), with the api limited to 1 CPU and
+512 MB like a small cloud instance. Requests arrive at a fixed rate whether or not earlier ones have finished:
+
+| Searches per second | p50 | p95 | Failed |
+|---|---|---|---|
+| 20 | 13 ms | 15 ms | 0 of 201 |
+| **50** | **12 ms** | **15 ms** | 0 of 500 |
+| 110 (it starts to queue) | 14 ms | 216 ms | 0 of 1,101 |
+
+Measured with k6 on one laptop, stores on the same machine, 3,914 chunks, so without internet latency. At 0.1 CPU,
+what a free instance gets, it still answers 4 a second with a p95 of 191 ms. The largest gain came from a thread
+setting, not from hardware: under a CPU limit the model runtime started a thread per *host* core and spent the
+allowance waiting. One thread took p95 from 599 ms to 17 ms at one search a second.
+
+Method, cold start, the limits of these numbers and how to reproduce them: [`docs/performance.md`](docs/performance.md).
+
 ## API
 
 | Endpoint | What it returns |
@@ -177,7 +203,7 @@ failed ones) and all limitations: [`docs/ranking-evaluation.md`](docs/ranking-ev
 | `GET /search?q=&language=&repo=&limit=` | Fused results, each with `score` and a `breakdown` (signals, contributions, raw scores, which retrievers matched). `degraded` lists a retriever that was down. `limit` 1–100, default 10. |
 | `GET /search/facets` | Languages and repositories in the index, with chunk counts (fills the UI's filters) |
 | `GET /health` | Liveness: the process is up. Never checks dependencies. |
-| `GET /ready` | Readiness: OpenSearch, Postgres and the embedding model, each with a 5 s timeout. 503 with a report if any fails. |
+| `GET /ready` | Readiness: OpenSearch, Postgres and the embedding model, each with a 5 s timeout. 503 if any fails, naming it; the reason goes to the api's log, because it can contain host and user names. |
 | `GET /search/lexical`, `GET /search/semantic` | Debug views of one retriever's raw results, same parameters |
 
 `language` is a file extension (`py`, `ts`, `go`, `md`); `repo` is `owner/name`. Invalid input
@@ -193,6 +219,9 @@ returns 400. `/search` returns 502 only when both stores are down.
 | `POSTGRES_DSN` | api, worker | `postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch` |
 | `API_URL` | web (server-side only) | `http://localhost:3001` |
 | `GITHUB_TOKEN` | worker, optional | none: 60 GitHub requests an hour, and each repo costs 2 |
+
+`OPENSEARCH_HOST` can carry a login, as hosted services hand it out: `https://user:password@host:port`, with
+special characters percent-encoded.
 
 The defaults are for local development only. The API validates its configuration at startup and
 refuses to start with a clear message if a value is malformed.
@@ -256,7 +285,7 @@ created empty, and the dev database was not touched.)
 
 Design notes: [`docs/tech-stack.md`](docs/tech-stack.md) (every technology choice and its
 alternatives), [`docs/ranking.md`](docs/ranking.md), [`docs/ranking-evaluation.md`](docs/ranking-evaluation.md),
-[`docs/hosting-options.md`](docs/hosting-options.md).
+[`docs/hosting-options.md`](docs/hosting-options.md), [`docs/performance.md`](docs/performance.md).
 
 ## Known limitations
 
@@ -282,7 +311,7 @@ alternatives), [`docs/ranking.md`](docs/ranking.md), [`docs/ranking-evaluation.m
 
 ## Roadmap
 
-- Public hosted instance (read-only, over the bundled corpus)
+- Public hosted instance (read-only, over the bundled corpus); the setup is ready in [`docs/deploy.md`](docs/deploy.md)
 - Incremental re-indexing that also removes deleted code, with the indexed commit stored per chunk
 - Query-aware weighting (keyword-heavy for names, meaning-heavy for sentences), measured on new
   held-out queries

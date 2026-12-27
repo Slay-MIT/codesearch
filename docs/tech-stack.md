@@ -193,6 +193,9 @@ tests could not.
 - **Alternative:** one `/health?deep=true` endpoint. Rejected: the two probes have
   different consequences, and a query flag makes it easy to point the wrong probe at it.
 - **No new dependencies.**
+- **What a stranger sees (2026-12-27):** `/ready` is public once the api is hosted, so the response only names the
+  failing check. The reason (it can contain host and user names) goes to the log, unwrapped by `errorReason`,
+  because Node's `fetch` hides "certificate not trusted" or "unknown host" behind a bare "fetch failed".
 
 ## Item: Web UI, slice 1 *(built)*: Next.js 16 + React 19 + Tailwind 4
 Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 20.9+; this repo runs 20.20).
@@ -388,6 +391,40 @@ job builds all three and runs them end to end (index a small repo, search throug
 - *One image for everything:* simpler, but the api and web scale and deploy independently, and the
   worker's PyTorch would bloat the api.
 
+## Item: Ready for hosted stores *(built)*: `pg` pool events + plain `fetch`
+- **A closed connection must not end the process.** Hosted Postgres closes idle connections (Neon sleeps after 5
+  minutes). `pg.Pool` reports that as an `error` event, and in Node an `error` event nobody listens to ends the
+  process. `createPool` listens and logs; the next query opens a new connection.
+- **The login leaves the URL.** Hosted OpenSearch hands out `https://user:password@host`, which `fetch` refuses.
+  `openSearchEndpoint` moves the login into an `Authorization` header once, so the address is safe to log.
+- **Alternative:** the official OpenSearch client. It handles logins, but it is one more dependency for three
+  HTTP calls.
+
+## Item: Load test *(built)*: k6 (`grafana/k6` Docker image)
+**Stack:** one JavaScript file, `infra/load/search.js`; k6 runs as a container, so there is nothing to install.
+- **Why k6:** scriptable in JavaScript like the rest of the repo, percentiles built in, no project dependency.
+- **Constant arrival rate, not a loop of virtual users.** With a loop, a slow server receives fewer requests and
+  looks better than it is ("coordinated omission"). With a fixed rate, a slow server builds a queue, and p95 shows it.
+- **A partial result counts as a failure**, otherwise an overloaded store would make searches *faster*.
+- **What it found:** the model runtime starts one thread per CPU core of the *host* and lets idle threads spin. A
+  container's CPU limit does not hide the host's cores, so under a limit the threads spent the allowance waiting.
+  One thread per embedding: p95 599 → 17 ms at 1 CPU. Kubernetes CPU limits would have had the same effect.
+- **Alternatives:** Locust (Python), JMeter (test plans in XML), `autocannon` (Node). Any of them can do this; k6
+  needs one readable file.
+- Numbers, method and limits: `docs/performance.md`.
+
+## Item: Free hosting setup *(ready, not deployed)*: Render Blueprint + Vercel
+**Stack:** `render.yaml`, `apps/web/vercel.json`, guide in `docs/deploy.md`.
+- **Configuration as code, secrets outside.** `render.yaml` describes the service (image, region, health check, which
+  paths trigger a deploy). The two database URLs are `sync: false`: Render asks for them once, the file only names them.
+- **Deploy after CI:** `autoDeployTrigger: checksPass` deploys `main` only when its checks are green.
+- **`/health` is the platform's health check, not `/ready`:** otherwise a sleeping database would make Render restart an
+  api that is fine.
+- **The web app waits for a sleeping api.** `RetryWhileUnavailable` re-runs the server render every 5 seconds for about
+  a minute (`router.refresh()`), so the browser still never talks to the api.
+- **`vercel.json` installs only the web package**, which keeps the api's native libraries out of the build.
+- **Alternatives:** `docs/hosting-options.md` (one VM, Railway, Fly.io, the api on Vercel, Azure).
+
 ## Items still to build *(planned; choices are current plans)*
 
 | Item | Planned stack | Why / notes |
@@ -397,7 +434,6 @@ job builds all three and runs them end to end (index a small repo, search throug
 | Vector index | pgvector **HNSW** | Semantic search scans every window today (~3 per chunk): fine at 12k, slow at hundreds of thousands. An HNSW index cannot serve the `GROUP BY`: take the nearest N windows first, then group. |
 | Redis cache | **Redis 7** (already in Compose), a Node client (TBD) | Repeat queries skip both stores. Cache key must include query + filters + limit + weights version. Fail open if Redis is down. |
 | Infra | **Terraform → Azure AKS** | Modular infrastructure-as-code that mirrors production cloud-platform patterns. Open decision (made before writing modules): OpenSearch in-cluster vs a managed service. |
-| Load test | **k6** | Scriptable in JavaScript; gives p50/p95 latency numbers to publish in the README. Measure cold vs warm separately. |
 
 ## Hosting notes that come from the stack choices
 - The api holds an ONNX model in memory, so its pod memory request must be sized

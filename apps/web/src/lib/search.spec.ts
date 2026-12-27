@@ -118,13 +118,13 @@ describe("fetchSearch", () => {
     });
   });
 
-  it("maps a 500 and a non-JSON 200 to unexpected", async () => {
+  it("maps a 500 to unexpected, and a non-JSON 200 (a host's own page, not the api) to unavailable", async () => {
     await expect(
       fetchSearch("x", { baseUrl: "http://api", fetchFn: json(500, { message: "bug" }) }),
     ).rejects.toMatchObject({ kind: "unexpected" });
     const html = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => new Response("<html>", { status: 200 }));
     await expect(fetchSearch("x", { baseUrl: "http://api", fetchFn: html })).rejects.toMatchObject({
-      kind: "unexpected",
+      kind: "unavailable",
     });
   });
 });

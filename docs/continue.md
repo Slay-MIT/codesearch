@@ -1,37 +1,40 @@
 # Continue here: start-of-session guide
 
-Written 2026-12-06, updated 2026-12-19 after the ranking tuning. Read this first in a new chat,
-then `CLAUDE.md` and `docs/roadmap.md`.
+Updated 2026-12-27. Read this first in a new session, then `CLAUDE.md` and `docs/roadmap.md`.
 
-## Paste this to start the next chat
+## Paste this to start the next session
 
-> Read `docs/continue.md`, `CLAUDE.md` and `docs/roadmap.md` in
-> `D:\Coding\Projects\codesearch`. Run the "Session-start checks" from
-> continue.md, report anything that doesn't match, then run `/next`.
-> Reminders: explain every step in detail (what, why, how it fits, and the tech
-> stack choice, recorded in `docs/tech-stack.md`); open PRs automatically.
+> Read `docs/continue.md`, `CLAUDE.md` and `docs/roadmap.md`. Run the "Session-start checks", report
+> anything that does not match, then run `/next`. Explain every step (what, why, how it fits).
 
-## State on 2026-12-19 (verify; don't trust)
+## State on 2026-12-27 (verify; don't trust)
 
-- `main` = everything merged through the Docker bundle PR (branch `feat/docker-bundle`).
-- Tests: api **192 unit + 27 integration**, worker **153 unit + 15 integration**, web **64** + 1
-  Playwright test; lint and typecheck clean (TypeScript 5.9 and the editor's 6.0); CI green, including
-  the `docker-stack` job.
-- **Built:** ingestion (archive download, chunk, `defines` names, window embeddings, dual write, CLI,
-  `src.reindex`, `src.reembed`); api (`/search` with fusion and degraded mode, `/search/facets`,
-  `/health`, `/ready`, in-process embedding model); web UI with filters; ranking evaluation and tuning
-  (nDCG@10 dev 0.546 → 0.653, held-out 0.533 → 0.614); Docker images + Compose for the whole stack
-  (api 279 MiB peak: fits a 512 MB free instance).
-- **Local dev stores rebuilt 2026-12-19:** keyword index `code_chunks_v2` (set
-  `OPENSEARCH_INDEX=code_chunks_v2` for the api, also before `docker compose`), `chunk_windows` filled.
-  The old `code_chunks` index is kept, unused.
-- **Not built:** public deploy (`docs/hosting-options.md`, option 1), k6 numbers, README polish (GIF);
-  then: relevance cut-off, markdown line-number fix, query-dependent weights, Redis, on-demand indexing.
+- **Built and tested:** ingestion (archive download, chunking with exact line ranges, `defines` names, window
+  embeddings, dual write); api (`/search` with fusion and degraded mode, `/search/facets`, `/health`, `/ready`);
+  web UI (filters, expandable numbered previews, retry while the api starts); ranking evaluation (held-out nDCG@10
+  0.533 → 0.614); Docker images + Compose; CI with 9 checks; load test (50 searches/s at p95 15 ms on 1 CPU / 512 MB);
+  hosting kit (`render.yaml`, `apps/web/vercel.json`, `docs/deploy.md`).
+- **Tests:** api **212 unit + 28 integration**, worker **170 unit + 15 integration**, web **70 unit + 9 browser**.
+- **Pull requests waiting for the owner's review,** merged with a merge commit in this order: #23, #24, #25, #26,
+  then `feat/public-demo`, which is built on the other four.
+- **Local dev stores:** keyword index `code_chunks_v2` (set `OPENSEARCH_INDEX=code_chunks_v2` for the api, also before
+  `docker compose`); `chunk_windows` is filled. The old `code_chunks` index is kept, unused.
+
+## Next steps
+
+| # | Item | Who / model | Notes |
+|---|---|---|---|
+| 1 | Review and merge the open pull requests | owner | Order above. |
+| 2 | **Deploy** | owner creates the accounts, then Sonnet | `docs/deploy.md`. Then put the URL in the README and in GitHub's "About" box. |
+| 3 | Rebuild the evaluation stores and re-capture | Sonnet | The Markdown line fix changed chunk ids, so `candidates.json` still holds the old chunks. Ask first: it re-ingests the corpus. Never against the dev stores. |
+| 4 | Query-dependent weights | Opus | Write new held-out queries first; the current test split is spent. |
+| later | Relevance cut-off, re-index with deletion, on-demand indexing, HNSW, Redis cache, the AKS showcase | mixed | `docs/roadmap.md` |
+
+**Model key:** Sonnet for well-specified building, tests and docs; Opus for design decisions and hard debugging.
 
 ## Session-start checks (about 5 minutes)
 
 ```powershell
-cd D:\Coding\Projects\codesearch
 git status                     # a markdown formatter may have rewritten docs/try-it.md: discard with git checkout
 git switch main; git pull
 docker compose -f infra/docker/docker-compose.yml up -d    # needs Docker Desktop running
@@ -40,71 +43,20 @@ pnpm install --frozen-lockfile
 pnpm lint; pnpm typecheck; pnpm test
 ```
 
-If `docker` or `gh` are "not recognized", this machine's PATH is stale. Use the full paths:
-- `C:\Users\shrey\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`
-- `C:\Program Files\GitHub CLI\gh.exe` (logged in as Slay-MIT over SSH)
+If `docker` or `gh` are "not recognized", the PATH is stale. Use the full paths:
+`$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe` and `C:\Program Files\GitHub CLI\gh.exe`.
 
-Also: an old api process may still hold port 3001 (it was PID 34020 on
-2026-12-06; likely gone after a reboot). For smoke tests start the api on a
-different port (`$env:PORT=3011`) and wait for `/health` before querying.
+If port 3001 is taken, an old api process or container still holds it: start the api on another port
+(`$env:PORT=3011`) and wait for `/health` before querying.
 
-Worktrees: session 1 used scratch git worktrees (separate checkouts) so the
-main checkout's uncommitted edit wasn't disturbed. Clean up with
-`git worktree prune` if the folders are gone.
-
-## Remaining work: model, time, order
-
-Reordered 2026-12-06: the **web UI comes first** so every later change (corpus,
-tuning) can be tried by typing queries into a page instead of editing URLs, and
-steps that touch the same files were merged into "bundles" (no scope was dropped).
-
-**Model key:** Sonnet for well-specified building, tests and docs; Opus only where
-marked (design decisions, Terraform, hard debugging). Claude cannot change the model of the
-session it runs in (only `/model` can), so in an Opus session it hands Sonnet items to a
-Sonnet subagent and reviews the result.
-**Times are my estimates**, for focused work including review and CI waits,
-good to about ±50%; infra items are the least predictable.
-
-| # | Item | Model | Est. time | Notes |
-|---|---|---|---|---|
-| 1–4 (done) | Web UI, corpus, CI, ranking evaluation + tuning | | done | **Search-quality milestone reached 2026-12-19.** |
-| 5 (done) | Docker bundle | | done | api 279 MiB peak: fits 512 MB. |
-| 6 | **Free public deploy** (`docs/hosting-options.md`) | **Opus** then Sonnet | 2–4 h | The user creates accounts; secrets never committed. |
-| 7 | k6 load test (p50/p95, cold vs warm) | Sonnet | ~1.5 h | |
-| 8 | README polish (diagram, numbers, GIF) | Sonnet | ~2 h | |
-| later | Markdown line numbers; query-dependent weights (new held-out queries first); Redis; on-demand indexing; HNSW; Azure/AKS one-day showcase | mixed | 20+ h | See `docs/roadmap.md`. |
-
-## Decisions for you (cost/quality trade-offs; none applied)
-
-I only merged steps where nothing is lost. These would save more, but each costs
-something, so they're your call:
-
-1. **Stop at the milestone (items 1–4b) plus README polish, and treat cloud as phase 2.**
-   About 14–19 h total and a strong, complete, tested project; no Azure deploy or
-   load-test numbers in the README. Decide after the milestone.
-2. **Leaner Terraform** (one root module, in-cluster stores instead of separate
-   networking/OpenSearch modules): saves about 2–3 h, but weakens the "modular IaC
-   mirroring production" story that is the point of the cloud half.
-3. **Drop the Redis cache** (saves 1.5–2 h): the README architecture and the
-   p50/p95 story use it, so the README would need editing. Mild quality loss.
-4. **Stars/recency filters** are a stretch item (they need new API and query support),
-   not part of the UI bundle.
-
-**On the timeline:** the full scope (30–40 h) fits a week only at roughly 5–6 h
-a day, and 2–3 projects at this depth in one week is not realistic. Your own
-project rules say depth over breadth (fewer projects, each production-grade).
-My suggestion: finish CodeSearch to the milestone first; give the other projects
-a deliberately smaller scope rather than trimming this one's quality.
-## How we work (standing rules, also in `CLAUDE.md` and memory)
+## How we work (standing rules, also in `CLAUDE.md`)
 
 - `/next` builds one roadmap item end to end; `/wrap-up` ends a session.
-- Explain each step in detail: what, why, how it fits. Name the tech stack used
-  and why, and add it to `docs/tech-stack.md` when an item is finished.
-- Open PRs automatically with `gh`, and merge them once CI is green (user, 2026-12-07). Stop and
-  report after each roadmap item, and ask before anything risky: cost, secrets, deleting data,
-  rewriting `main`. Stacked PRs: merge the parent first, then
-  retarget the child to `main`. Check a PR is still open before pushing to its branch.
-- Tests: unit with fakes; integration against Docker gated by `RUN_INTEGRATION=1`.
-  Run the whole suite before claiming done.
-- PowerShell 5.1: no `&&`; write multi-line commit messages to a file and use
-  `git commit -F`.
+- Work on a branch, push it and open a pull request; keep its checks green. **The owner reviews and merges.** Never
+  merge, enable auto-merge, force-push, push to `main`, deploy, create a release or change repository settings
+  without being asked.
+- Ask before anything that costs money, deletes data, or re-ingests the whole corpus.
+- Explain each step: what, why, how it fits. Record the technology choice in `docs/tech-stack.md` when an item is done.
+- Tests: unit with fakes; integration against Docker gated by `RUN_INTEGRATION=1`, on a disposable database. Run the
+  whole suite before claiming done.
+- PowerShell 5.1: no `&&`; write multi-line commit messages to a file and use `git commit -F`.

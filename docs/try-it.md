@@ -114,7 +114,7 @@ Wait for `embedding model ready (... ms)`. Then check:
 
 - <http://localhost:3001/health>: `{"status":"ok"}`. The process is up.
 - <http://localhost:3001/ready>: `"ready":true` with three checks (opensearch, postgres,
-  embedding-model). If it says 503, the report names what is missing.
+  embedding-model). If it says 503, the report names what is missing and the api's log says why.
 
 `pnpm --filter api build` then `node apps/api/dist/main.js` runs the production build instead.
 
@@ -146,7 +146,7 @@ Work through these in order. Each row says what should happen; anything else is 
 | 11 | Press Back | The previous search and filters return (every search is a URL). |
 | 12 | Search a nonsense word like `qwxzv` | Still 10 results, matched by meaning only, with low scores (about 0.3, against 0.7+ for a good hit). A known issue, below. |
 | 13 | `docker stop codesearch-opensearch`, search again | Results from meaning search only, with a yellow "Partial results" banner. The filters are replaced by "Filters are unavailable right now" (they come from OpenSearch); a filter already applied stays applied. <http://localhost:3001/ready> returns 503 naming opensearch. Then `docker start codesearch-opensearch`. |
-| 14 | Stop the api (Ctrl+C in terminal 1), search again | "Search is unavailable", not a crash. Start the api again. |
+| 14 | Stop the api (Ctrl+C in terminal 1), search again | "Search is unavailable", not a crash, and the page says it keeps trying. Start the api again: the results appear by themselves within a few seconds, without a reload. |
 | 15 | <http://localhost:3001/search?q=> | 400 `q is required`. |
 | 16 | <http://localhost:3001/search?q=retry&limit=3> | JSON with 3 results; each has `score` and a `breakdown` (`signals`, `contributions`, `raw`, `matchedBy`). |
 | 17 | <http://localhost:3001/search/lexical?q=retry> and `/search/semantic?q=retry` | Each retriever's raw list: `bm25` scores vs cosine `similarity`. Useful when a result looks wrong. |

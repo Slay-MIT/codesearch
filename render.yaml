@@ -1,0 +1,24 @@
+# Render Blueprint: the search api on a free instance (0.1 CPU, 512 MB). Guide: docs/deploy.md
+# The stores live elsewhere; Render asks for the two secret URLs when the Blueprint is created.
+services:
+  - type: web
+    name: codesearch-api
+    runtime: docker
+    plan: free
+    region: singapore # next to your databases; cannot be changed after creation
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health # liveness only: a store outage must not restart the api
+    autoDeployTrigger: checksPass # deploy main only once CI is green
+    buildFilter:
+      paths:
+        - apps/api/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - .dockerignore
+    envVars:
+      - key: OPENSEARCH_HOST # https://user:password@host:port
+        sync: false
+      - key: POSTGRES_DSN # postgresql://user:password@host/db?sslmode=require
+        sync: false

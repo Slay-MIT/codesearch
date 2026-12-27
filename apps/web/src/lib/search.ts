@@ -174,7 +174,8 @@ export async function fetchSearch(query: string, opts: SearchOptions): Promise<S
   try {
     body = await res.json();
   } catch {
-    bad("body is not JSON");
+    // The api only ever sends JSON: something in front of it answered, like a host's "starting up" page.
+    throw new SearchError("unavailable", "The search API is not ready.");
   }
   return parseSearchResponse(body);
 }

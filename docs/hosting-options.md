@@ -1,5 +1,8 @@
 # Hosting options: what is free, and what fits
 
+**Chosen (2026-12-27): option 1 with the web app on Vercel. Step-by-step guide: [deploy.md](deploy.md).** This page
+is the research behind it.
+
 Researched 2026-12-19 on the providers' own pricing pages (listed at the end). Free tiers change
 often, so check the page again before signing up. Goal: a public instance that costs nothing
 for now.
@@ -23,7 +26,7 @@ Measured 2026-12-19 on the Docker images (`docker stats`, 3,914 chunks / 11,677 
 | **Neon** | Postgres, permanent free plan, pgvector included, 1 GB storage and 100 compute-hours per project per month | No | Scales to zero after 5 min idle; not paused for inactivity | Postgres + pgvector ✔ |
 | **Aiven** | OpenSearch, permanent free tier: 4 GB RAM, 20 GB disk, 1 node | No | Powered off when unused; restart in the console | OpenSearch ✔ |
 | **Vercel** | Hobby plan is free: 1M function invocations, 4 CPU-hours of Active CPU, 360 GB-hours of memory and 100 GB transfer a month; functions get 2 GB / 1 vCPU, 300 s max | not stated | **Personal, non-commercial use only** (Terms of Service); over a limit, the feature stops until 30 days pass; a function bundle is capped at **250 MB** uncompressed; functions only, no databases | web ✔ (Next.js is Vercel's own framework); api *maybe*, see below |
-| **Render** | Web services with 512 MB RAM, 750 instance-hours/month per workspace | No | Spins down after 15 min idle, ~1 min to wake; free Postgres deleted after 30 days | web ✔, api only if it fits in 512 MB |
+| **Render** | Web services with 512 MB RAM and 0.1 CPU, 750 instance-hours/month per workspace | No | Spins down after 15 min idle, ~1 min to wake; free Postgres deleted after 30 days | web ✔, api ✔ (measured, see option 1) |
 | **Railway** | Free plan, $5 usage credit/month, does not expire | No | 0.5 GB RAM per service; sleeps after 5–10 min | web ✔, api probably not |
 | **Fly.io** | $5 usage/month once a card is added | Yes | 512 MB machine fits the allowance, 1 GB does not | like Render, with a card |
 | **Google Cloud** | $300 credit for 90 days; always-free e2-micro VM (US regions) | Yes | e2-micro has 1 GB: too small for the whole stack | everything on one VM for 90 days |
@@ -37,8 +40,9 @@ Measured 2026-12-19 on the Docker images (`docker stats`, 3,914 chunks / 11,677 
 
 1. **$0, no card, stays up (recommended to try first):** Postgres on **Neon**, OpenSearch on
    **Aiven**, web and api on **Render**. The api fits in 512 MB (measured: 279 MiB peak). Cost of
-   free: the first request after idle takes about a minute, so the README should say so. Render's free
-   CPU allowance was not checked here: measure search latency there before publishing numbers.
+   free: the first request after idle takes about a minute, so the web app says so and retries by itself.
+   Render's free CPU allowance is a tenth of a core. Measured locally with that limit: ready in 9.5 s, 4 searches
+   a second at p95 191 ms ([performance.md](performance.md)).
 2. **$0 for 90 days to 6 months, simplest:** one VM on the **Google Cloud** trial or the **AWS** free
    plan running the same `docker compose` as on the laptop. Identical to local, no code changes.
    Needs a card; set a budget alert.
@@ -69,9 +73,8 @@ Partly, and the free part is the best one for first impressions:
 - **Licence catch:** Hobby is for personal, non-commercial use. Charging for CodeSearch, or running
   it for a business, would need a paid Vercel plan or a different host.
 
-So the free combination to try first is: **web on Vercel, api on Render** (or on Vercel if the
-trimmed bundle fits), **Neon** and **Aiven** for the stores. The api's memory (279 MiB peak) fits
-Render's free 512 MB instance.
+So the free combination is: **web on Vercel, api on Render**, **Neon** and **Aiven** for the stores:
+[deploy.md](deploy.md). The api's memory (279 MiB peak) fits Render's free 512 MB instance.
 
 ## Sources (read 2026-12-19)
 
