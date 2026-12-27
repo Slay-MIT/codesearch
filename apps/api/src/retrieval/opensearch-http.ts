@@ -1,3 +1,4 @@
+import { errorReason } from "../common/error-reason";
 import { RetrievalError } from "./types";
 
 const REQUEST_TIMEOUT_MS = 5000;
@@ -56,7 +57,7 @@ export async function postSearch<T>(
     const detail = (await res.text().catch(() => "")).slice(0, 200);
     failure = `OpenSearch returned ${res.status}: ${detail}`;
   } catch (err) {
-    failure = `OpenSearch unreachable at ${endpoint.url}: ${String(err)}`;
+    failure = `OpenSearch unreachable at ${endpoint.url}: ${errorReason(err)}`;
   }
   throw new Failure(failure);
 }

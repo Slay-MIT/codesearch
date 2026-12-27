@@ -1,5 +1,5 @@
-import { Controller, Get, HttpException, HttpStatus } from "@nestjs/common";
-import { ReadinessReport, ReadinessService } from "./readiness";
+import { Controller, Get, HttpException, HttpStatus, Logger } from "@nestjs/common";
+import { CheckResult, ReadinessService } from "./readiness";
 
 export interface HealthResponse {
   status: "ok";
@@ -7,12 +7,19 @@ export interface HealthResponse {
   uptimeSeconds: number;
 }
 
+export interface ReadinessResponse {
+  ready: boolean;
+  checks: Array<Omit<CheckResult, "error">>;
+}
+
+const logger = new Logger("Readiness");
+
 /**
  * Two probes, two questions:
  * - `/health` (liveness): "is the process up?" Never touches a dependency, so a
  *   database outage can't make Kubernetes restart a healthy pod.
  * - `/ready` (readiness): "can it serve a search right now?" 503 takes the pod out
- *   of rotation without killing it.
+ *   of rotation without killing it. The response says which check failed, the log says why.
  */
 @Controller()
 export class HealthController {
@@ -24,10 +31,17 @@ export class HealthController {
   }
 
   @Get("ready")
-  async ready(): Promise<ReadinessReport> {
-    const report = await this.readiness.check();
-    // An object body is sent as-is, so callers still get the per-check detail on 503.
-    if (!report.ready) throw new HttpException(report, HttpStatus.SERVICE_UNAVAILABLE);
-    return report;
+  async ready(): Promise<ReadinessResponse> {
+    const { ready, checks } = await this.readiness.check();
+    const body = {
+      ready,
+      checks: checks.map(({ error, ...check }) => {
+        if (error) logger.warn(`not ready, ${check.name}: ${error}`);
+        return check;
+      }),
+    };
+    // An object body is sent as-is, so callers still see which check failed on 503.
+    if (!ready) throw new HttpException(body, HttpStatus.SERVICE_UNAVAILABLE);
+    return body;
   }
 }

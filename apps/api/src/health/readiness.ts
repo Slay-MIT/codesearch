@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { errorReason } from "../common/error-reason";
 import { openSearchEndpoint } from "../retrieval/opensearch-http";
 import { QueryEmbedder } from "../retrieval/types";
 
@@ -18,6 +19,7 @@ export interface CheckResult {
   name: string;
   ok: boolean;
   ms: number;
+  /** For the log only: it can name hosts and users, and `/ready` is public. */
   error?: string;
 }
 
@@ -59,8 +61,7 @@ export class ReadinessService {
       await Promise.race([check.run(), timeout]);
       return { name: check.name, ok: true, ms: Date.now() - started };
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      return { name: check.name, ok: false, ms: Date.now() - started, error };
+      return { name: check.name, ok: false, ms: Date.now() - started, error: errorReason(err) };
     } finally {
       clearTimeout(timer); // otherwise a pending timer keeps the process (and Jest) alive
     }

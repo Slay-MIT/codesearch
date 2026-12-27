@@ -31,6 +31,8 @@ function requireUrl(name: string, value: string, protocols: string[]): string {
   try {
     url = new URL(value);
     decodeURIComponent(url.username + url.password); // throws on a stray "%"
+    // An unencoded "/" ends the host early ("p@ss/word@db" is host "ss"), leaving the real "@" behind.
+    if ((url.pathname + url.search + url.hash).includes("@")) throw new Error("login cut in half");
   } catch {
     // Never echo the value: these URLs carry passwords, and boot errors end up in logs.
     throw new ConfigError(

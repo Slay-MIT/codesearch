@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { INestApplication } from "@nestjs/common";
+import { INestApplication, Logger } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { AppModule } from "../src/app.module";
@@ -29,20 +29,25 @@ describe("GET /ready", () => {
     expect(res.body).toMatchObject({ ready: true, checks: [{ name: "opensearch", ok: true }] });
   });
 
-  it("returns 503 and names the failing dependency", async () => {
+  it("returns 503, names the failing dependency, and keeps the reason in the log", async () => {
+    const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
     checks.push({ name: "opensearch", run: async () => undefined });
     checks.push({
       name: "postgres",
       run: async () => {
-        throw new Error("ECONNREFUSED");
+        throw new Error('password authentication failed for user "neondb_owner"');
       },
     });
     const res = await request(app.getHttpServer()).get("/ready").expect(503);
-    expect(res.body.ready).toBe(false);
-    expect(res.body.checks).toEqual([
-      expect.objectContaining({ name: "opensearch", ok: true }),
-      expect.objectContaining({ name: "postgres", ok: false, error: "ECONNREFUSED" }),
-    ]);
+    expect(res.body).toEqual({
+      ready: false,
+      checks: [
+        { name: "opensearch", ok: true, ms: expect.any(Number) },
+        { name: "postgres", ok: false, ms: expect.any(Number) },
+      ],
+    });
+    expect(warn).toHaveBeenCalledWith('not ready, postgres: password authentication failed for user "neondb_owner"');
+    warn.mockRestore();
   });
 
   it("leaves /health (liveness) at 200 while /ready is 503", async () => {
