@@ -43,7 +43,7 @@ eval stores still hold the old Markdown ranges):
   idempotent, but never deletes: 15 of those chunks are zod symlink duplicates that the
   worker no longer produces.
 
-`apps/api` (NestJS 11) — 212 unit + 28 integration tests passing: validated
+`apps/api` (NestJS 11) — 213 unit + 28 integration tests passing: validated
 config (`APP_CONFIG`, fails fast at boot), `GET /health` (liveness only),
 `GET /ready` (`health/`: OpenSearch index + Postgres + embedding-model warm-up,
 per-check 5 s timeout, 503 naming the failing check, the reason only in the log; Redis deliberately excluded),
@@ -66,19 +66,19 @@ Tuned 2026-12-19 (`docs/ranking-evaluation.md`, "Tuning log"): nDCG@10 dev 0.546
 0.533 -> 0.614, both beyond noise; the fusion weights are unchanged, the gains are retrieval fixes. The test
 split is now spent: further tuning needs new held-out queries.
 
-`apps/web` (Next 16, React 19, Tailwind 4) — 73 unit tests (Jest, pure logic only) + 10
+`apps/web` (Next 16, React 19, Tailwind 4) — 74 unit tests (Jest, pure logic only) + 10
 Playwright tests (smoke walkthrough; expanding long results; results don't wait for a hanging facets call; a page
-opened while the api starts recovers by itself, and gives up after 12 more attempts; the "No exact match" notice). Client components: `CodePreview` (expand/collapse, no fetching) and
+opened while the api starts recovers by itself, and gives up after 12 more attempts; the meaning-only notice). Client components: `CodePreview` (expand/collapse, no fetching) and
 `RetryWhileUnavailable` (`router.refresh()` every 5 s, 12 times, when the api does not answer);
 facets are passed as a promise and the filter row streams in under its own Suspense: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
 the api's `GET /search` and `GET /search/facets` during rendering via `API_URL` (default
 `http://localhost:3001`; server-side only). `src/lib/` = response validation, error mapping,
 badge math, formatting, filters, facets, `isMeaningOnly`; `src/components/` = form with filters, result card,
-"why it ranked here" bars, notices (degraded, error, no exact match). `e2e/` = the Playwright test and a fake api.
+"why it ranked here" bars, notices (degraded, error, meaning only). `e2e/` = the Playwright test and a fake api.
 The web UI bundle is done.
 
 CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
-integration tests, **api integration tests** (all 240 api tests, real OpenSearch + pgvector, model
+integration tests, **api integration tests** (all 241 api tests, real OpenSearch + pgvector, model
 cached), **Playwright e2e** (browser cached, report uploaded on failure), **docker-stack** (builds the
 three images, the worker image indexes p-limit into empty stores, then the api and web images must
 answer a search), and Gitleaks + CodeQL.
@@ -248,9 +248,10 @@ docker run --rm --network codesearch_default -v "${PWD}/infra/load:/load:ro" gra
   (`OPENSEARCH_INDEX=code_chunks_eval_v3`, database `codesearch_eval`), never the dev ones.
   `code_chunks_eval` (old analyzer) is kept so the 2026-12-08 capture can be reproduced.
 - Never hide results below a similarity. Measured 2026-12-27: nonsense and the right answers to misspelled names have the
-  same scores (`docs/ranking-evaluation.md`, tuning log 5). The page says "No exact match in the code" instead
-  (`isMeaningOnly`). Anything on the page that names a match must stay consistent with that notice: the preview's button
-  names the whole identifier (`CliRunner` for `CliRunn`).
+  same scores (`docs/ranking-evaluation.md`, tuning log 5). The page says they were found by meaning only
+  (`isMeaningOnly`). That sees only the returned page, so no wording may claim anything about the corpus ("no exact
+  match", "nothing found"): a keyword match can rank below the cut. The preview's button names the whole identifier
+  (`CliRunner` for `CliRunn`).
 - CI: the repo's default `GITHUB_TOKEN` is read-only. The `security-scan` job
   declares its own `permissions` (incl. `security-events: write`) so CodeQL can
   upload results; keep permissions per-job, never repo-wide. CodeQL "default

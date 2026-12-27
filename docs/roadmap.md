@@ -57,9 +57,9 @@ free options were researched in `docs/hosting-options.md`.)
 - [ ] **Query-dependent weights** **O**. On held-out queries keyword search alone (0.628) still edges out hybrid (0.614), and semantic alone wins on paraphrases. Try keyword-heavy weights for a single identifier and semantic-heavier ones for a sentence. Write new held-out queries first: the test split was used on 2026-12-19.
 - [x] **Relevance cut-off for meaning-only matches** **S** (2026-12-27). Measured and rejected: a minimum similarity that
   empties most nonsense pages (0.35: 60 of 80) also hides right answers to misspelled names (13 of 33). Nothing is
-  hidden; the page says "No exact match in the code" when keyword search found none of its results.
+  hidden; when none of the results shown is a keyword match, the page says they were found by meaning only.
   Details: `docs/ranking-evaluation.md`, tuning log 5.
-- [ ] **"Did you mean" for misspelled names** **S**. When nothing matched by keyword, ask OpenSearch's term suggester for
+- [ ] **"Did you mean" for misspelled names** **S**. When keyword search returns nothing at all, ask OpenSearch's term suggester for
   the nearest name in `defines` and offer it as a link. Measured before building: the right name for 97 of 106
   misspellings, never a wrong one, and nothing for 83 nonsense and off-topic words. Needs a field in the `/search`
   response and the name's original spelling (the index compares in lower case).

@@ -125,10 +125,14 @@ export function parseSearchResponse(body: unknown): SearchResponse {
 }
 
 /**
- * Keyword search ran and found none of these results: they are only close in meaning, which semantic
- * search reports for any query, however odd. They are not hidden below some similarity, because no
- * cut-off separates unrelated results from the right answer to a misspelled name (measured in
- * docs/ranking-evaluation.md); the page says what they are instead.
+ * Keyword search ran, yet none of the results on this page is one of its matches: they are here for
+ * their meaning, which semantic search offers for any query, however odd.
+ *
+ * It says nothing beyond the page. A keyword match can rank just below it (ten strong meaning
+ * results push it to 11th place), so the UI must not say that none exists.
+ *
+ * The results are not hidden below some similarity, because no cut-off separates unrelated results
+ * from the right answer to a misspelled name (measured in docs/ranking-evaluation.md).
  */
 export function isMeaningOnly({ degraded, results }: SearchResponse): boolean {
   return (

@@ -71,6 +71,12 @@ describe("isMeaningOnly", () => {
     expect(check([found("semantic"), found("lexical", "semantic")])).toBe(false);
   });
 
+  it("describes only the results it is given, not what ranks below them", () => {
+    const ranked = [...Array.from({ length: 10 }, () => found("semantic")), found("lexical")];
+    expect(check(ranked.slice(0, 10))).toBe(true); // the page at limit=10
+    expect(check(ranked)).toBe(false); // the same search at limit=11
+  });
+
   it("stays out of the way of the messages for no results and for keyword search being down", () => {
     expect(check([])).toBe(false);
     expect(check([found("semantic")], ["lexical"])).toBe(false);

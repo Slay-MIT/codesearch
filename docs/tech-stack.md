@@ -427,8 +427,9 @@ job builds all three and runs them end to end (index a small repo, search throug
 
 ## Item: Results without a keyword match *(built)*: a sentence instead of a threshold
 **Stack:** nothing new. A pure function in the web app (`isMeaningOnly`) reads `matchedBy`, which the api already returns.
-- **What:** when keyword search found none of the results on the page, the page says "No exact match in the code" and
-  that the results may be unrelated. Under a filter it also suggests clearing it.
+- **What:** when none of the results on the page is a keyword match, the page says "These results were found by meaning
+  only" and suggests the full identifier or a spelling check (and adjusting the filters, when some are set).
+- **Why it speaks only of the page:** the web app sees ten results, and a keyword match can be the eleventh.
 - **Why not hide weak matches:** measured, and no similarity separates nonsense from the right answer to a misspelled name
   (`docs/ranking-evaluation.md`, tuning log 5).
 - **Alternatives:** a cross-encoder that judges each query and result together (a second model to load and run on a

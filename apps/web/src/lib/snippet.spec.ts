@@ -50,7 +50,7 @@ describe("buildSnippet", () => {
   });
 
   it("names the whole identifier when only part of it was typed", () => {
-    // The page says "No exact match" for these queries: "CliRunn on line 52" would contradict it.
+    // "CliRunn on line 52" would name a word that is not on that line.
     const content = lines(60, { 52: "runner = click_testing.CliRunner()" });
     expect(buildSnippet(content, 1, 60, "CliRunn").hiddenMatch?.term).toBe("CliRunner");
     expect(buildSnippet(content, 1, 60, "testing").hiddenMatch?.term).toBe("click_testing");

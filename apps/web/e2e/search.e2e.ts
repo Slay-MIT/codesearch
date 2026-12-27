@@ -240,17 +240,18 @@ test("the page gives up after 12 more attempts instead of asking a dead api fore
   expect(await asleep(0)).toEqual({ previouslyLeft: 1000 - 1 - 12 });
 });
 
-test("results without any keyword match are shown, but not passed off as matches", async ({ page }) => {
-  const notice = page.getByRole("status").filter({ hasText: "No exact match" });
+test("a page with no keyword match says so, without claiming that none exists", async ({ page }) => {
+  const notice = page.getByRole("status").filter({ hasText: "found by meaning only" });
 
   await page.goto("/?q=qwxzv");
   await expect(page.getByRole("article")).toHaveCount(3); // kept: a misspelled name often still finds its target
-  await expect(notice).toContainText("may be unrelated");
+  await expect(notice).toContainText("No keyword matches appear in the results shown");
+  await expect(notice).not.toContainText("exact match");
   await expect(notice).not.toContainText("filters");
 
   await page.goto("/?q=qwxzv&language=py"); // here the filter can be the reason, not the spelling
   await expect(page.getByRole("article")).toHaveCount(2);
-  await expect(notice).toContainText("clear the filters");
+  await expect(notice).toContainText("adjust your filters");
 
   await page.goto("/?q=retry");
   await expect(page.getByRole("article")).toHaveCount(3);

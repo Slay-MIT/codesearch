@@ -144,7 +144,7 @@ Work through these in order. Each row says what should happen; anything else is 
 | 9 | Type or pick repo `go-chi/chi` | Only that repo. The suggestions show chunk counts. |
 | 10 | Click "clear filters" | Filters gone, same query. |
 | 11 | Press Back | The previous search and filters return (every search is a URL). |
-| 12 | Search a nonsense word like `qwxzv`, then a misspelled name like `CliRuner` | Both pages say "No exact match in the code" above 10 results, matched by meaning only, with low scores (about 0.3, against 0.7+ for a good hit). For `CliRuner`, one of the first results still contains `CliRunner`. With a filter set, the note also suggests clearing it. |
+| 12 | Search a nonsense word like `qwxzv`, then a misspelled name like `CliRuner` | Both pages say "These results were found by meaning only" above 10 results, with low scores (about 0.3, against 0.7+ for a good hit). For `CliRuner`, one of the first results still contains `CliRunner`. With a filter set, the note also suggests adjusting it. |
 | 13 | `docker stop codesearch-opensearch`, search again | Results from meaning search only, with a yellow "Partial results" banner. The filters are replaced by "Filters are unavailable right now" (they come from OpenSearch); a filter already applied stays applied. <http://localhost:3001/ready> returns 503 naming opensearch. Then `docker start codesearch-opensearch`. |
 | 14 | Stop the api (Ctrl+C in terminal 1), search again | "Search is unavailable", not a crash, and the page says it keeps trying. Start the api again: the results appear by themselves within a few seconds, without a reload. |
 | 15 | <http://localhost:3001/search?q=> | 400 `q is required`. |
@@ -164,7 +164,7 @@ Work through these in order. Each row says what should happen; anything else is 
 - **No stemming:** `request` and `requests` are different words to keyword search. Meaning search
   usually covers the gap.
 - **Nonsense still fills a page.** Meaning search always returns the closest chunks, however far they
-  are. The page says so instead of hiding them: a minimum similarity was measured, and it would also hide
+  are. The page says they were found by meaning only instead of hiding them: a minimum similarity was measured, and it would also hide
   right answers to misspelled names (`docs/ranking-evaluation.md`, tuning log 5).
 - **Paraphrased questions are the weakest query type.** Ranking quality is measured on 60 labelled
   queries (`docs/ranking-evaluation.md`); paraphrases score lowest.

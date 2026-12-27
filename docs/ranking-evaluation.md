@@ -224,10 +224,16 @@ Random letters reach a cosine of 0.47, while right answers to misspelled names s
 search finds nothing for 105 of the 106 misspellings; for 33 of those, semantic search still puts the right answer on
 the first page. Those are the results a cut-off would remove.
 
-**Adopted instead: hide nothing, and say so.** When keyword search ran and found none of the results on a page, the page
-says "No exact match in the code". That is a fact, not a threshold. Checked on the dev stores with 1,552 queries (the
-dev queries, every file name in the index, beginnings of names): it never appeared for a dev query, and never while a
-keyword match existed further down. "Exact" matters: `CliRunn` matches nothing, yet its results contain `CliRunner`.
+**Adopted instead: hide nothing, and describe the results shown.** When keyword search ran and none of the results on
+the page is one of its matches, the page says "These results were found by meaning only. No keyword matches appear in the
+results shown." That needs no threshold.
+
+**It is a statement about the page, not about the corpus.** Ten strong meaning results can outrank a keyword match, which
+then appears only with a larger `limit` (`search.service.spec.ts` builds that case). On the dev stores, 1,552 queries
+(the dev queries, every file name in the index, beginnings of names) produced no such case at `limit=10`: the notice
+never appeared for a dev query, nor while a keyword match existed further down. That says it is rare, not that it cannot
+happen. An independent review caught the first wording, "No exact match in the code", which claimed more than the page
+can know.
 
 **What would help misspelled names** is correcting them, and the index can. OpenSearch's term suggester on `defines`,
 allowing one edit, puts the right name first for 97 of the 106, never a wrong one, and suggests nothing for 83 nonsense
