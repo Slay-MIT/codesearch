@@ -19,24 +19,26 @@ Two secrets appear along the way, the two database URLs. They go into your termi
 dashboard, never into a file in this repository, a chat or an issue.
 
 *What was checked:* the commands and the troubleshooting table were run on 2026-12-27 against local stand-ins:
-OpenSearch and Postgres with TLS and passwords, and the api limited to 0.1 CPU and 512 MB. `render.yaml` passes
-Render's published schema, and the Vercel install and build commands were run in a fresh clone. The step 2
-command was checked to override another index name set in the shell. The providers' own dashboards were not
-part of that: plan facts and dashboard steps come from their pages.
+OpenSearch and Postgres with TLS and passwords, 200 ms away from the worker, and the api limited to 0.1 CPU and
+512 MB. The step 2 command was run with another index name set in the shell, and overrode it. First visits to a
+sleeping api were played through in a browser. `render.yaml` and `vercel.json` pass their providers' published
+schemas, and the Vercel install and build commands were run in a fresh clone. The providers' own dashboards were
+not part of that: plan facts and dashboard steps come from their pages.
 
 ## 1. Create the databases
 
 Every search makes the api call both databases, so keep all four parts close together. Start with Aiven,
 because its free plan lets you choose only a region group, not a region. Then put the others near it:
 
-| Where Aiven put the service | Neon (AWS) | `region` in `render.yaml` | Vercel function region |
+| Where Aiven put the service | Neon (AWS) | `region` in `render.yaml` | `regions` in `apps/web/vercel.json` |
 |---|---|---|---|
-| Asia | Singapore | `singapore` (as committed) | `sin1` |
+| Asia | Singapore | `singapore` (as committed) | `sin1` (as committed) |
 | Europe | Frankfurt | `frankfurt` | `fra1` |
-| Eastern North America | N. Virginia or Ohio | `virginia` or `ohio` | `iad1` (Vercel's default) |
+| Eastern North America | N. Virginia or Ohio | `virginia` or `ohio` | `iad1` |
 | Western North America | Oregon | `oregon` | `pdx1` |
 
-A different `region` must be committed to `main` before step 3: Render cannot move a service later.
+Both files say Singapore. For another place, change both and commit them to `main` before step 3: Render cannot
+move a service later. If the two are far apart, every search crosses the world twice.
 
 **OpenSearch on [Aiven](https://aiven.io/free-opensearch).** Create a service: OpenSearch, service tier
 Free. CodeSearch is tested with OpenSearch 2.17, which Aiven has upgraded to 2.19: choose 2.19 if the form
@@ -54,7 +56,8 @@ extension.
 ## 2. Fill them
 
 From the repository root, with Docker running. This indexes the 15 bundled repositories and needs no GitHub
-token. It takes about 10 minutes on a laptop with local databases; writing over the internet adds to that.
+token. It takes about 10 minutes on a laptop and uploads about 100 MB. Distance adds little, because the worker
+writes in batches.
 
 ```powershell
 # Read-Host keeps the two URLs, passwords included, out of your command history.
@@ -72,6 +75,11 @@ that terminal (tests, a local api) reaches the hosted databases:
 ```powershell
 Remove-Item Env:OPENSEARCH_HOST, Env:POSTGRES_DSN
 ```
+
+**If it stops halfway,** run the same command again: it starts over and overwrites what it wrote. A dropped
+connection looks like a long Python error that ends in `connection already closed`. To load only the missing
+repositories, add `src.cli --repo OWNER/NAME` after `worker` (repeat `--repo` for more); the log names each one
+that finished. GitHub allows two full runs an hour without a token.
 
 **Keep `-e OPENSEARCH_INDEX=code_chunks`.** Compose otherwise takes the index name from your shell or from
 `infra/docker/.env`, where a local setup may name another one; the worker would then fill one index while
@@ -100,11 +108,9 @@ Later pushes to `main` deploy by themselves once CI is green.
 1. In [Vercel](https://vercel.com/new), import the repository and set **Root Directory** to `apps/web`.
 2. Add the environment variable `API_URL` = `https://YOUR-API.onrender.com`.
 3. Deploy.
-4. In the project: Settings → Functions → Function Regions, pick the region next to your api (step 1), then
-   redeploy. Vercel's default is Washington (`iad1`), so with an api in Singapore every search would cross
-   the world twice.
 
-Only the server reads `API_URL`; browsers never see it.
+Only the server reads `API_URL`; browsers never see it. The region comes from `apps/web/vercel.json` (step 1),
+which overrides the one in the project's settings.
 
 ## 5. Check it
 
@@ -113,7 +119,7 @@ Only the server reads `API_URL`; browsers never see it.
 | Search `HTTPAdapter` | `psf/requests` `adapters.py` first, with the `class HTTPAdapter` line flagged |
 | Search *show a progress bar while a long task runs* | progress-bar code and docs from `httpx` and `click` |
 | Search `middleware` with language `go` | only `.go` files, and the filter is in the URL |
-| Leave it for 20 minutes, then search | a notice that the search is starting up, then the results, without a reload |
+| Leave it for 20 minutes, then search | a line that the service may be starting up, or "Waiting for the search service", then the results, without a reload |
 
 ## Sleeping services
 
@@ -187,6 +193,7 @@ Sources: [Render free instances](https://render.com/docs/free),
 [Aiven terms](https://aiven.io/terms),
 [Render rollbacks](https://render.com/docs/rollbacks),
 [Vercel function regions](https://vercel.com/docs/functions/configuring-functions/region),
+[`regions` in vercel.json](https://vercel.com/docs/project-configuration/vercel-json),
 [Vercel rollback](https://vercel.com/docs/instant-rollback),
 [Aiven free OpenSearch](https://aiven.io/docs/products/opensearch/concepts/opensearch-free-tier),
 [Aiven certificates](https://aiven.io/docs/platform/concepts/tls-ssl-certificates),
