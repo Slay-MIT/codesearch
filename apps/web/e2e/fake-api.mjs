@@ -6,7 +6,8 @@
 //
 // It speaks the same JSON as apps/api: /search (with language/repo filters), /search/facets and
 // /health. Two magic queries trigger the failure states: "degraded" and "down". "clearQueue"
-// returns one 60-line chunk whose definition sits at line 52, below the collapsed preview.
+// returns one 60-line chunk whose definition sits at line 52, below the collapsed preview. "qwxzv"
+// is a word no chunk contains: its results are found by meaning only.
 // POST /__test/facets?mode=hang|ok makes /search/facets hang (to test that the page does not wait).
 // POST /__test/asleep?failures=N makes the next N searches fail, like an api that is still starting. It
 // answers with how many of the previous N were left, so a test can count the searches that arrived.
@@ -47,6 +48,19 @@ const LONG = {
 
 let facetsMode = "ok";
 let failuresLeft = 0;
+
+/** What the api returns for a chunk that keyword search did not find. */
+function byMeaningOnly(result) {
+  const { signals, contributions, raw } = result.breakdown;
+  const score = result.score - contributions.lexical;
+  const breakdown = {
+    signals: { ...signals, lexical: 0 },
+    contributions: { ...contributions, lexical: 0 },
+    raw: { ...raw, bm25: null },
+    matchedBy: ["semantic"],
+  };
+  return { ...result, score, breakdown };
+}
 
 function toResult(c, rank) {
   // Fixed, plausible numbers: lexical dominates, then recency, semantic, popularity.
@@ -112,9 +126,10 @@ createServer((req, res) => {
         : q === "clearQueue" || q === "queue implementation"
           ? [LONG]
           : CHUNKS;
-    const results = source.filter((c) => (!language || c.language === language) && (!repo || c.repo === repo)).map(
-      toResult,
-    );
+    const results = source
+      .filter((c) => (!language || c.language === language) && (!repo || c.repo === repo))
+      .map(toResult)
+      .map((r) => (q === "qwxzv" ? byMeaningOnly(r) : r));
     return send(res, 200, {
       query: q,
       count: results.length,

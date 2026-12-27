@@ -30,7 +30,7 @@ shows each result's score broken down into its signals.
   not a guarantee that a definition is always first). Long files
   are embedded in windows the model reads in full, so the end of a function counts as much as its start.
 - **Explainable ranking.** One score from four signals (keyword, meaning, popularity, recency),
-  returned per result by the API and drawn as bars in the UI.
+  returned per result by the API and drawn as bars in the UI. When no result is an exact match, the page says so.
 - **Readable results.** Code previews carry the file's own line numbers, flag lines that contain an
   identifier from the query, and expand in place to the whole chunk (keyboard accessible, no page reload).
 - **Filters and shareable links.** Narrow by language and repository; every search is a URL (Back
@@ -302,8 +302,9 @@ alternatives), [`docs/ranking.md`](docs/ranking.md), [`docs/ranking-evaluation.m
   (HNSW) would need measuring against exact results first.
 - **Results depend slightly on `limit`**, because scores are normalised within the candidate pool
   (`max(limit, 50)` per retriever).
-- **There is never "no results"** for a free-text query: semantic search always returns the closest
-  chunks, so nonsense queries get low-scoring meaning-only matches.
+- **Nonsense still gets results.** Semantic search returns the closest chunks for any free-text query. The page says
+  when none of them is an exact match, but does not hide them: a similarity cut-off would also hide right answers to
+  misspelled names ([measured](docs/ranking-evaluation.md)).
 - **No stemming:** `request` and `requests` are different keywords; semantic search usually covers it.
 - **Markdown line ranges** were fixed on 2026-12-22. Stores indexed before that keep the old ranges
   (sometimes a few lines off; the UI then shows Markdown previews without line numbers) until rebuilt

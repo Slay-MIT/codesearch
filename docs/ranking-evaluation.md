@@ -201,6 +201,39 @@ paraphrases semantic alone beats it. One weighting for every query is the limit:
 query-dependent weights (keyword-heavy for a single identifier, semantic-heavier for a sentence). **The test
 split is now spent**, so that needs new held-out queries first.
 
+### 5. No similarity cut-off (experiment 6, 2026-12-27)
+
+Semantic search returns its nearest chunks for any query, so a nonsense word fills a page too. The idea was to drop
+results found by meaning only when their cosine is too low. **Not adopted: no threshold separates nonsense from the
+right answer to a misspelled name.**
+
+The frozen capture cannot show that harm: the dev queries' first pages hold 27 meaning-only results, and none of them is
+a labelled answer. So a throwaway script sent other queries through the real api on the evaluation stores: nonsense,
+off-topic words, and the 12 `dev` identifiers with one typing mistake (a letter dropped, doubled, or swapped with the
+next one; 106 misspellings). The held-out queries were not used. Pages without any keyword match:
+
+| Cut-off | random letters: pages emptied | keyboard mashing: emptied | off-topic words: emptied | misspelled names: right answers lost |
+|---|---|---|---|---|
+| 0.30 | 11 of 80 | 0 of 10 | 17 of 20 | 2 of 33 |
+| 0.35 | 60 | 4 | 20 | **13** |
+| 0.40 | 75 | 6 | 20 | **20** |
+| 0.45 | 78 | 8 | 20 | **22** |
+| 0.50 | 80 | 9 | 20 | **26** |
+
+Random letters reach a cosine of 0.47, while right answers to misspelled names start at 0.27 (median 0.36). Keyword
+search finds nothing for 105 of the 106 misspellings; for 33 of those, semantic search still puts the right answer on
+the first page. Those are the results a cut-off would remove.
+
+**Adopted instead: hide nothing, and say so.** When keyword search ran and found none of the results on a page, the page
+says "No exact match in the code". That is a fact, not a threshold. Checked on the dev stores with 1,552 queries (the
+dev queries, every file name in the index, beginnings of names): it never appeared for a dev query, and never while a
+keyword match existed further down. "Exact" matters: `CliRunn` matches nothing, yet its results contain `CliRunner`.
+
+**What would help misspelled names** is correcting them, and the index can. OpenSearch's term suggester on `defines`,
+allowing one edit, puts the right name first for 97 of the 106, never a wrong one, and suggests nothing for 83 nonsense
+and off-topic words. The other nine are all `RedirectTrailingSlash`, a struct field, which `defines` does not record. It
+would help 63 of the 72 misspellings whose answer is not on the first page today. It is on the roadmap as "Did you mean".
+
 ## Known weaknesses
 
 - **Small:** 36 dev queries only detect large differences (roughly 0.08 or more).

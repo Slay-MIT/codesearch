@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { DegradedBanner, ErrorNotice, ResultsSkeleton } from "../components/Notices";
+import { DegradedBanner, ErrorNotice, MeaningOnlyNotice, ResultsSkeleton } from "../components/Notices";
 import { ResultCard } from "../components/ResultCard";
 import { RetryWhileUnavailable } from "../components/RetryWhileUnavailable";
 import { SearchForm } from "../components/SearchForm";
 import { apiBaseUrl } from "../lib/config";
 import { fetchFacets } from "../lib/facets";
 import { type Filters, describeFilters, readFilters, searchKey } from "../lib/filters";
-import { SearchError, fetchSearch } from "../lib/search";
+import { SearchError, fetchSearch, isMeaningOnly } from "../lib/search";
 
 type Param = string | string[] | undefined;
 
@@ -119,6 +119,7 @@ async function Results({ q, filters }: { q: string; filters: Filters }) {
             : "Nothing matched. Try fewer or different words."}
         </p>
       )}
+      {isMeaningOnly(data) && <MeaningOnlyNotice filtered={active.length > 0} />}
       {data.results.map((r) => (
         <ResultCard key={r.chunkId} result={r} now={now} query={data.query} />
       ))}

@@ -17,6 +17,24 @@ export function DegradedBanner({ degraded }: { degraded: RetrieverName[] }) {
   );
 }
 
+/**
+ * Nothing on the page matched by keyword (see isMeaningOnly). "Exact" is the claim that holds even
+ * for half a name: `CliRun` finds `CliRunner`, which contains the typed letters but is no match.
+ */
+export function MeaningOnlyNotice({ filtered }: { filtered: boolean }) {
+  const tip = filtered
+    ? "Type it in full, check the spelling, or clear the filters."
+    : "Type it in full and check the spelling.";
+  return (
+    <div role="status" className="rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+      <p className="font-medium text-zinc-900 dark:text-zinc-100">No exact match in the code</p>
+      <p className="mt-0.5">
+        These are the closest results by meaning, and they may be unrelated. Looking for a name? {tip}
+      </p>
+    </div>
+  );
+}
+
 export function ErrorNotice({ title, message, children }: { title: string; message: string; children?: ReactNode }) {
   return (
     <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
