@@ -26,9 +26,20 @@ live stores + model ──┘   (needs Docker)     (frozen)       (offline)
    identical to the live `SearchService` for all 68 queries.
 
 **Why freeze the hits:** every variant is scored on exactly the same input, and CI can check quality
-without stores or a model. `baseline.spec.ts` fails the unit job if the dev score drops below 0.54.
+without stores or a model. `baseline.spec.ts` fails the unit job if production's nDCG@10 on the
+**dev** split of the frozen capture drops below `MIN_NDCG` (0.65; the measured value is 0.653).
 The limit: it only covers changes to *fusion*. Changing what a retriever returns (analyzer, query
-shape, chunking, embedding model) needs a new capture.
+shape, chunking, embedding model) needs a new capture, and a live retrieval regression (say, a broken
+analyzer in a fresh index) passes this check unnoticed; the api integration tests and the Docker smoke
+search cover the live path only functionally, not for quality.
+
+**What `pnpm --filter api eval` prints** (offline, from `candidates.json`; no stores, no model): for each
+ranker in `eval/report.ts`, nDCG@10, MRR@10 and nDCG@10 per query type on the dev split; the paired
+bootstrap interval of each ranker against production; how much of the first page is changelogs,
+Markdown and zod; the best cosine of answerable vs no-answer queries; and the worst queries.
+`--split=test` prints the same for the held-out split. Both reproduce the 2026-12-19 tables below
+exactly (re-run 2026-12-22). The 2026-12-08 "before" numbers came from an older capture
+(`code_chunks_eval`, old analyzer) and are a historical record: the current file does not reproduce them.
 
 **Why labels name source text, not chunk ids:** they survive re-ingestion. Capture refuses to write
 anything if a label matches nothing, or matches too much.
@@ -208,6 +219,13 @@ split is now spent**, so that needs new held-out queries first.
   of *both* retrievers were reviewed with rank and source hidden to find missed answers. A few more were
   added after looking at production's worst queries. The later review (above) did not use our results. Labels are frozen for the tuning slice.
 - **Unlabelled means wrong:** a good result nobody labelled scores 0.
+- **Capture predates the Markdown line-range fix (2026-12-22):** the chunker now numbers Markdown chunks
+  from the source lines, which changes their ranges, ids and text. The frozen capture still holds the old
+  chunks, so the numbers above describe the old Markdown chunking; they were not re-measured.
+- **Results depend slightly on `limit`:** the api fetches `max(limit, 50)` candidates per retriever (at most
+  100), and normalisation is relative to that pool, so `limit=100` can order the first ten differently from
+  `limit=10`. An external code review replayed the 60 labelled queries at both limits and found the first ten changed order for 39 and membership
+  for 36, and the top result for 2. The eval scores the default (`limit=10`, 50 candidates).
 - **Changelogs are never an answer** by convention, even when they mention the topic.
 
 ## Adding or changing queries

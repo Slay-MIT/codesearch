@@ -2,8 +2,10 @@
 
 This guide starts every piece on your machine, fills the search stores, and walks through a
 checklist that exercises every feature, so you can spot anything that behaves oddly. Commands are
-for Windows PowerShell; run them from the repo root (`D:\Coding\Projects\codesearch`) unless a step
-says otherwise.
+for Windows PowerShell; run them from the repository root unless a step says otherwise. On macOS or
+Linux the commands are the same except for venv paths (`.venv-full/bin/python` instead of
+`.venv-full\Scripts\python`) and environment variables (`export OPENSEARCH_INDEX=...` instead of
+`$env:OPENSEARCH_INDEX = "..."`).
 
 ## What you will run
 
@@ -31,8 +33,9 @@ docker compose -f infra/docker/docker-compose.yml --profile app up -d --build --
 ```
 
 Open <http://localhost:3000> and go to the checklist in step 5. Other worker commands:
-`... --profile worker run --rm worker src.cli --repo owner/name` (one more repository),
-`... run --rm worker src.cli --dry-run` (cost check). Stop the app with
+`... --profile worker run --rm worker src.cli --repo owner/name` (re-index one repository from
+`config/repos.yaml`; after adding a repository to that file, add `--build`, because the image copies the
+config in at build time), `... run --rm worker src.cli --dry-run` (cost check). Stop the app with
 `docker compose -f infra/docker/docker-compose.yml --profile app stop api web`; the stores keep running.
 
 **On a machine whose data was rebuilt into `code_chunks_v2`** (see step 2 below), skip the worker
@@ -79,8 +82,10 @@ python -m venv .venv-full
 cd ..\..
 ```
 
-Index one more public repository at any time with `--repo owner/name` (add `--max-files 20` for a
-quick test). Each repo costs 2 GitHub requests; without a token GitHub allows 60 an hour, and
+To index one more public repository, first add it to `config/repos.yaml`
+(`- {owner: tj, name: commander.js, languages: [js]}`), then run `--repo tj/commander.js` (add
+`--max-files 20` for a quick test). `--repo` only selects from that file; an unknown name exits with
+code 2 and says where to add it, so a typo never indexes the wrong repository. Each repo costs 2 GitHub requests; without a token GitHub allows 60 an hour, and
 `$env:GITHUB_TOKEN` (a token with no scopes; never commit it) raises that.
 
 **If your stores were filled before 2026-12-19** (the machine this project was built on): the
@@ -133,13 +138,14 @@ Work through these in order. Each row says what should happen; anything else is 
 | 4 | Search `don't block the app when the log output is slow` | structlog's logging best-practices page first, although it uses different words. |
 | 5 | Look at the four bars on any result | keyword, meaning, popularity, recency, sized by their share of the score, biggest first. Hover one for the raw BM25 or cosine value. |
 | 6 | Compare the bars for #1 and #4 | Keyword is the biggest bar on both. That is by design: BM25 is scaled so the best keyword hit of each query gets 1.0, while meaning keeps the raw cosine (a good match is 0.4 to 0.6), so it rarely fills its bar. `docs/ranking.md` explains why. |
-| 7 | Click a result's file link | GitHub opens at the chunk's lines. (Markdown files can be a few lines early; see known issues.) |
+| 7 | Click a result's file link | GitHub opens at the chunk's lines on the default branch (see known issues). |
+| 7b | Search `HTTPAdapter`, then press Tab to the second result's "Show all 59 lines (HTTPAdapter on line 158)" button and press Enter (or click it) | The block expands in place and scrolls itself, not the page, to the flagged `class HTTPAdapter` line with a few lines of context above it. Focus stays on the button; the URL, query and filters do not change. "Show fewer lines" collapses it; expanding again scrolls to the match again. A result with no hidden literal match (for example a natural-language query) expands without scrolling. |
 | 8 | Pick language `go`, search `middleware` | Only `.go` files. The URL gains `&language=go`. |
 | 9 | Type or pick repo `go-chi/chi` | Only that repo. The suggestions show chunk counts. |
 | 10 | Click "clear filters" | Filters gone, same query. |
 | 11 | Press Back | The previous search and filters return (every search is a URL). |
 | 12 | Search a nonsense word like `qwxzv` | Still 10 results, matched by meaning only, with low scores (about 0.3, against 0.7+ for a good hit). A known issue, below. |
-| 13 | `docker stop codesearch-opensearch`, search again | Results from meaning search only, with a yellow "Partial results" banner. The filters disappear (they come from OpenSearch). <http://localhost:3001/ready> returns 503 naming opensearch. Then `docker start codesearch-opensearch`. |
+| 13 | `docker stop codesearch-opensearch`, search again | Results from meaning search only, with a yellow "Partial results" banner. The filters are replaced by "Filters are unavailable right now" (they come from OpenSearch); a filter already applied stays applied. <http://localhost:3001/ready> returns 503 naming opensearch. Then `docker start codesearch-opensearch`. |
 | 14 | Stop the api (Ctrl+C in terminal 1), search again | "Search is unavailable", not a crash. Start the api again. |
 | 15 | <http://localhost:3001/search?q=> | 400 `q is required`. |
 | 16 | <http://localhost:3001/search?q=retry&limit=3> | JSON with 3 results; each has `score` and a `breakdown` (`signals`, `contributions`, `raw`, `matchedBy`). |
@@ -147,8 +153,14 @@ Work through these in order. Each row says what should happen; anything else is 
 
 ### Known issues (no need to report these)
 
-- **Markdown line numbers** can be a few lines early when a file has several blank lines in a row,
-  so the GitHub link lands slightly above the text. A fix is on the roadmap.
+- **Markdown line numbers** were wrong by a few lines in stores indexed before 2026-12-22 (the chunker
+  counted one blank line between paragraphs). The chunker is fixed; existing stores keep the old ranges
+  until rebuilt. Index into **fresh** stores (a new `OPENSEARCH_INDEX` and database): re-ingesting into the
+  old ones adds the corrected Markdown chunks next to the old ones, because chunk ids include the line
+  range and nothing is deleted. Previews whose text does not line up with their range are shown without
+  line numbers rather than with wrong ones.
+- **GitHub links point at the default branch** (`blob/HEAD`), not the commit that was indexed, which is
+  not stored. If the file changed upstream, the highlighted lines may have moved.
 - **No stemming:** `request` and `requests` are different words to keyword search. Meaning search
   usually covers the gap.
 - **There is never "no results".** Meaning search always returns the closest chunks, however far
@@ -184,8 +196,13 @@ cd services\ingestion-worker; .venv\Scripts\python -m pytest tests -q   # lean v
 
 The lean worker venv (`.venv`, no PyTorch) comes from
 `python -m venv .venv; .venv\Scripts\pip install -r requirements-integration.txt`.
-Integration tests use their own index and repo names and clean up, so they are safe to run against
-your data.
+Integration tests write under unique repo names, scratch index names and a throwaway schema, and clean up,
+**but** they also run the worker's idempotent schema setup (`CREATE ... IF NOT EXISTS`, `ADD COLUMN IF NOT
+EXISTS`, `ALTER COLUMN embedding DROP NOT NULL`) on the shared `code_chunks`/`chunk_windows` tables of the
+database in `POSTGRES_DSN`. Use a disposable database for them: create one with
+`docker exec codesearch-postgres psql -U codesearch -d postgres -c "CREATE DATABASE codesearch_it"`, set
+`$env:POSTGRES_DSN = "postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch_it"` for the
+test run, and drop it afterwards (`DROP DATABASE codesearch_it`).
 
 ## Look at the data directly
 
