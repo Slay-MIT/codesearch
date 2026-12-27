@@ -1,7 +1,7 @@
+import { type OpenSearchEndpoint, openSearchEndpoint, postSearch } from "./opensearch-http";
 import { LexicalHit, LexicalRetriever, LexicalSearchError, MAX_LIMIT, SearchFilters } from "./types";
 
 export { MAX_LIMIT }; // kept so existing importers don't break
-const REQUEST_TIMEOUT_MS = 5000;
 
 /**
  * The OpenSearch request body for a lexical query. Pure, so it's unit-tested
@@ -74,12 +74,16 @@ export function mapHits(body: OpenSearchResponse): LexicalHit[] {
 }
 
 export class OpenSearchLexicalRetriever implements LexicalRetriever {
+  private readonly endpoint: OpenSearchEndpoint;
+
   constructor(
-    private readonly host: string,
+    host: string,
     private readonly index: string,
     /** Injectable so tests never touch the network. */
     private readonly fetchFn: typeof fetch = fetch,
-  ) {}
+  ) {
+    this.endpoint = openSearchEndpoint(host);
+  }
 
   async search(query: string, filters: SearchFilters, limit: number): Promise<LexicalHit[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
@@ -88,22 +92,9 @@ export class OpenSearchLexicalRetriever implements LexicalRetriever {
     const trimmed = query.trim();
     if (!trimmed) return []; // nothing to match; skip the round trip
 
-    const url = `${this.host.replace(/\/$/, "")}/${encodeURIComponent(this.index)}/_search`;
-    let res: Response;
-    try {
-      res = await this.fetchFn(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(buildLexicalQuery(trimmed, filters, limit)),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch (err) {
-      throw new LexicalSearchError(`OpenSearch unreachable at ${this.host}: ${String(err)}`);
-    }
-    if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).slice(0, 200);
-      throw new LexicalSearchError(`OpenSearch returned ${res.status}: ${detail}`);
-    }
-    return mapHits((await res.json()) as OpenSearchResponse);
+    const body = buildLexicalQuery(trimmed, filters, limit);
+    return mapHits(
+      await postSearch<OpenSearchResponse>(this.endpoint, this.index, body, this.fetchFn, LexicalSearchError),
+    );
   }
 }

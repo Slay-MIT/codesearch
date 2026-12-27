@@ -40,6 +40,20 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ OPENSEARCH_HOST: "not a url" })).toThrow(/OPENSEARCH_HOST/);
   });
 
+  it.each([
+    ["an unparsable URL", "postgresql://owner:hunter2@db:notaport/x"],
+    ["a stray % in the password", "postgresql://owner:hunter2%@db/x"],
+  ])("never repeats a password when it rejects %s", (_, dsn) => {
+    let message = "";
+    try {
+      loadConfig({ POSTGRES_DSN: dsn });
+    } catch (err) {
+      message = String(err);
+    }
+    expect(message).toMatch(/POSTGRES_DSN is not a valid URL/);
+    expect(message).not.toContain("hunter2");
+  });
+
   it("rejects the wrong scheme", () => {
     expect(() => loadConfig({ REDIS_URL: "http://cache:6379" })).toThrow(/REDIS_URL must use/);
     expect(() => loadConfig({ POSTGRES_DSN: "mysql://db" })).toThrow(/POSTGRES_DSN/);

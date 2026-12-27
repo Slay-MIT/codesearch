@@ -1,6 +1,6 @@
+import { type OpenSearchEndpoint, openSearchEndpoint, postSearch } from "./opensearch-http";
 import { FacetsError, FacetSource, Facets, FacetValue } from "./types";
 
-const REQUEST_TIMEOUT_MS = 5000;
 // Languages are file extensions, so a few dozen at most. Repos grow with the corpus: past
 // this many, the least common ones are not offered as dropdown options (a typed repo filter
 // still works). Revisit when on-demand indexing lands.
@@ -38,30 +38,20 @@ export function mapFacets(body: FacetsResponse): Facets {
 }
 
 export class OpenSearchFacetSource implements FacetSource {
+  private readonly endpoint: OpenSearchEndpoint;
+
   constructor(
-    private readonly host: string,
+    host: string,
     private readonly index: string,
     /** Injectable so tests never touch the network. */
     private readonly fetchFn: typeof fetch = fetch,
-  ) {}
+  ) {
+    this.endpoint = openSearchEndpoint(host);
+  }
 
   async facets(): Promise<Facets> {
-    const url = `${this.host.replace(/\/$/, "")}/${encodeURIComponent(this.index)}/_search`;
-    let res: Response;
-    try {
-      res = await this.fetchFn(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(buildFacetsQuery()),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch (err) {
-      throw new FacetsError(`OpenSearch unreachable at ${this.host}: ${String(err)}`);
-    }
-    if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).slice(0, 200);
-      throw new FacetsError(`OpenSearch returned ${res.status}: ${detail}`);
-    }
-    return mapFacets((await res.json()) as FacetsResponse);
+    return mapFacets(
+      await postSearch<FacetsResponse>(this.endpoint, this.index, buildFacetsQuery(), this.fetchFn, FacetsError),
+    );
   }
 }

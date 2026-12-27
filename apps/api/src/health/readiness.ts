@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { openSearchEndpoint } from "../retrieval/opensearch-http";
 import { QueryEmbedder } from "../retrieval/types";
 
 /** One dependency the API needs before it can serve a search. */
@@ -76,11 +77,15 @@ export function opensearchCheck(
   index: string,
   fetchFn: typeof fetch = fetch,
 ): ReadinessCheck {
+  const endpoint = openSearchEndpoint(host);
   return {
     name: "opensearch",
     async run() {
-      const url = `${host.replace(/\/$/, "")}/${encodeURIComponent(index)}/_count`;
-      const res = await fetchFn(url, { signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
+      const url = `${endpoint.url}/${encodeURIComponent(index)}/_count`;
+      const res = await fetchFn(url, {
+        headers: endpoint.headers,
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+      });
       if (!res.ok) throw new Error(`index "${index}" returned HTTP ${res.status}`);
     },
   };
