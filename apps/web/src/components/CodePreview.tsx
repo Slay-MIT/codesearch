@@ -33,7 +33,7 @@ export function CodePreview({
 
   // After expanding, bring the first hidden literal match into view *inside the code block*:
   // setting the block's own scrollTop moves nothing else on the page, and focus stays on the toggle.
-  // No hidden match (including every semantic-only result) means no scrolling at all.
+  // No hidden match (as for most results found by meaning only) means no scrolling at all.
   useEffect(() => {
     const pre = block.current;
     if (!expanded || matchIndex === null || !pre) return;

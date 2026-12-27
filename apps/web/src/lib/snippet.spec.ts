@@ -49,6 +49,13 @@ describe("buildSnippet", () => {
     expect(s.hiddenMatch).toEqual({ number: 52, index: 51, term: "clearQueue" });
   });
 
+  it("names the whole identifier when only part of it was typed", () => {
+    // The page says "No exact match" for these queries: "CliRunn on line 52" would contradict it.
+    const content = lines(60, { 52: "runner = click_testing.CliRunner()" });
+    expect(buildSnippet(content, 1, 60, "CliRunn").hiddenMatch?.term).toBe("CliRunner");
+    expect(buildSnippet(content, 1, 60, "testing").hiddenMatch?.term).toBe("click_testing");
+  });
+
   it("does not point anywhere when the preview already shows a match", () => {
     const content = lines(60, { 3: "clearQueue()", 52: "clearQueue()" });
     expect(buildSnippet(content, 1, 60, "clearQueue", 14).hiddenMatch).toBeNull();

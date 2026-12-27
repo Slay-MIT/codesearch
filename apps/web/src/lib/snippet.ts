@@ -3,8 +3,8 @@
  * line numbers when they can be trusted, flagged where an identifier from the query appears
  * literally, and split into a short preview and the rest.
  *
- * Only literal text matches are flagged. A result found by meaning alone has no "matching line",
- * and the preview must not pretend it has one.
+ * Only literal text matches are flagged. A result found by meaning alone usually has none, and the
+ * preview must not pretend it does.
  */
 
 /** Lines shown before "Show all". Enough for a signature and its first block. */
@@ -22,7 +22,10 @@ export interface Snippet {
   lines: CodeLine[];
   /** More lines exist than the preview shows. */
   truncated: boolean;
-  /** The first matching line hidden by the preview, so the toggle can point at it. */
+  /**
+   * The first matching line hidden by the preview, so the toggle can point at it. `term` is the whole
+   * identifier there, spelled as in the code: `CliRunn` points at `CliRunner`.
+   */
   hiddenMatch: { number: number | null; index: number; term: string } | null;
 }
 
@@ -78,10 +81,9 @@ export function buildSnippet(
     const index = lines.findIndex((l) => l.match);
     if (index >= 0) {
       const { text, number } = lines[index];
-      const lower = text.toLowerCase();
-      const term = terms.find((t) => lower.includes(t)) ?? "";
-      const at = lower.indexOf(term);
-      hiddenMatch = { number, index, term: text.slice(at, at + term.length) }; // as written in the code
+      const words = text.match(TOKEN) ?? [];
+      const term = words.find((w) => terms.some((t) => w.toLowerCase().includes(t))) ?? "";
+      hiddenMatch = { number, index, term };
     }
   }
   return { lines, truncated, hiddenMatch };
