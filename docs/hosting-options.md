@@ -38,7 +38,7 @@ Measured 2026-12-19 on the Docker images (`docker stats`, 3,914 chunks / 11,677 
 
 ## Options
 
-1. **$0, no card, stays up (recommended to try first):** Postgres on **Neon**, OpenSearch on
+1. **$0, no card (recommended to try first; the services sleep when unused, see [deploy.md](deploy.md)):** Postgres on **Neon**, OpenSearch on
    **Aiven**, web and api on **Render**. The api fits in 512 MB (measured: 279 MiB peak). Cost of
    free: the first request after idle takes about a minute, so the web app says so and retries by itself.
    Render's free CPU allowance is a tenth of a core. Measured locally with that limit: ready in 9.5 s, 4 searches

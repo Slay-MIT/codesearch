@@ -18,6 +18,9 @@ services:
         - pnpm-workspace.yaml
         - .dockerignore
     envVars:
+      # The index the worker fills (docs/deploy.md, step 2). Both must name the same one.
+      - key: OPENSEARCH_INDEX
+        value: code_chunks
       - key: OPENSEARCH_HOST # https://user:password@host:port
         sync: false
       - key: POSTGRES_DSN # postgresql://user:password@host/db?sslmode=require
