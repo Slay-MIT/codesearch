@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { LexicalHit, LexicalSearchError, SemanticHit, SemanticSearchError } from "../retrieval/types";
 import { MIN_CANDIDATES, SearchService } from "./search.service";
 
@@ -68,11 +69,18 @@ describe("SearchService", () => {
   });
 
   describe("graceful degradation", () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
+    });
+    afterEach(() => warn.mockRestore());
+
     it("returns lexical-only results, flagged, when semantic is down", async () => {
       const { service, semantic } = setup([lex("a", 5)], []);
       semantic.search.mockRejectedValue(new SemanticSearchError("pgvector down"));
       const res = await service.search("q", {}, 10, NOW);
       expect(res.degraded).toEqual(["semantic"]);
+      expect(warn).toHaveBeenCalledWith("partial results, semantic: pgvector down"); // the reason is not lost
       expect(res.results.map((r) => r.chunkId)).toEqual(["a"]);
       expect(res.results[0].breakdown.matchedBy).toEqual(["lexical"]);
     });

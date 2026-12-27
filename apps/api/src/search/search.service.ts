@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { fuse, RankedResult } from "../ranking/fusion";
 import {
   LEXICAL_RETRIEVER,
@@ -29,6 +29,8 @@ export interface SearchResponse {
  */
 @Injectable()
 export class SearchService {
+  private readonly logger = new Logger(SearchService.name);
+
   constructor(
     @Inject(LEXICAL_RETRIEVER) private readonly lexical: LexicalRetriever,
     @Inject(SEMANTIC_RETRIEVER) private readonly semantic: SemanticRetriever,
@@ -67,6 +69,8 @@ export class SearchService {
     if (degraded.length === 2) {
       throw new RetrievalError(`all retrievers failed (${failures.join("; ")})`);
     }
+    // The caller only learns that a side is missing; the reason is for whoever runs the api.
+    if (failures.length > 0) this.logger.warn(`partial results, ${failures.join("; ")}`);
 
     const results = fuse(lexicalHits, semanticHits, { limit, now });
     return { query, count: results.length, degraded, results };

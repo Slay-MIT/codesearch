@@ -30,8 +30,12 @@ function requireUrl(name: string, value: string, protocols: string[]): string {
   let url: URL;
   try {
     url = new URL(value);
+    decodeURIComponent(url.username + url.password); // throws on a stray "%"
   } catch {
-    throw new ConfigError(`${name} is not a valid URL: "${value}"`);
+    // Never echo the value: these URLs carry passwords, and boot errors end up in logs.
+    throw new ConfigError(
+      `${name} is not a valid URL (special characters in a password must be percent-encoded)`,
+    );
   }
   if (!protocols.includes(url.protocol)) {
     throw new ConfigError(`${name} must use ${protocols.join(" or ")}, got "${url.protocol}"`);
