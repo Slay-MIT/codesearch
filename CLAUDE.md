@@ -66,9 +66,9 @@ Tuned 2026-12-19 (`docs/ranking-evaluation.md`, "Tuning log"): nDCG@10 dev 0.546
 0.533 -> 0.614, both beyond noise; the fusion weights are unchanged, the gains are retrieval fixes. The test
 split is now spent: further tuning needs new held-out queries.
 
-`apps/web` (Next 16, React 19, Tailwind 4) — 70 unit tests (Jest, pure logic only) + 8
+`apps/web` (Next 16, React 19, Tailwind 4) — 70 unit tests (Jest, pure logic only) + 9
 Playwright tests (smoke walkthrough; expanding long results; results don't wait for a hanging facets call; a page
-opened while the api starts recovers by itself). Client components: `CodePreview` (expand/collapse, no fetching) and
+opened while the api starts recovers by itself, and gives up after 12 more attempts). Client components: `CodePreview` (expand/collapse, no fetching) and
 `RetryWhileUnavailable` (`router.refresh()` every 5 s, 12 times, when the api does not answer);
 facets are passed as a promise and the filter row streams in under its own Suspense: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
 the api's `GET /search` and `GET /search/facets` during rendering via `API_URL` (default

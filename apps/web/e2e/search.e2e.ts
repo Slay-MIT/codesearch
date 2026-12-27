@@ -220,3 +220,22 @@ test("a search made while the api is starting up finishes by itself", async ({ p
   await expect(notice).toHaveCount(0);
   await expect(page).toHaveURL(/q=retry&language=py/);
 });
+
+test("the page gives up after 12 more attempts instead of asking a dead api forever", async ({ page, request }) => {
+  const asleep = async (failures: number) =>
+    (await request.post(`http://127.0.0.1:3101/__test/asleep?failures=${failures}`)).json();
+  await asleep(1000);
+  await page.clock.install(); // to skip the 5 s waits
+  await page.goto("/?q=retry");
+
+  const notice = page.getByRole("alert").filter({ hasText: "Search is unavailable" });
+  const skipOneWait = () => page.clock.fastForward(5_000);
+  await expect(async () => {
+    await skipOneWait();
+    await expect(notice).toContainText("still not answering", { timeout: 1 });
+  }).toPass({ intervals: [200], timeout: 25_000 });
+
+  for (let i = 0; i < 3; i++) await skipOneWait(); // nothing may be scheduled any more
+  await page.waitForTimeout(500);
+  expect(await asleep(0)).toEqual({ previouslyLeft: 1000 - 1 - 12 });
+});

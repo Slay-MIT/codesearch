@@ -14,7 +14,7 @@ Updated 2026-12-27. Read this first in a new session, then `CLAUDE.md` and `docs
   web UI (filters, expandable numbered previews, retry while the api starts); ranking evaluation (held-out nDCG@10
   0.533 → 0.614); Docker images + Compose; CI with 9 checks; load test (50 searches/s at p95 15 ms on 1 CPU / 512 MB);
   hosting kit (`render.yaml`, `apps/web/vercel.json`, `docs/deploy.md`).
-- **Tests:** api **212 unit + 28 integration**, worker **170 unit + 15 integration**, web **70 unit + 8 browser**.
+- **Tests:** api **212 unit + 28 integration**, worker **170 unit + 15 integration**, web **70 unit + 9 browser**.
 - **Pull requests waiting for the owner's review,** merged with a merge commit in this order: #23, #24, #25, #26,
   then `feat/public-demo`, which is built on the other four.
 - **Local dev stores:** keyword index `code_chunks_v2` (set `OPENSEARCH_INDEX=code_chunks_v2` for the api, also before
