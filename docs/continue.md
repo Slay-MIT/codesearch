@@ -13,10 +13,9 @@ Updated 2026-12-27. Read this first in a new session, then `CLAUDE.md` and `docs
   embeddings, dual write); api (`/search` with fusion and degraded mode, `/search/facets`, `/health`, `/ready`);
   web UI (filters, expandable numbered previews, retry while the api starts); ranking evaluation (held-out nDCG@10
   0.533 → 0.614); Docker images + Compose; CI with 9 checks; load test (50 searches/s at p95 15 ms on 1 CPU / 512 MB);
-  hosting kit (`render.yaml`, `apps/web/vercel.json`, `docs/deploy.md`).
-- **Tests:** api **212 unit + 28 integration**, worker **170 unit + 15 integration**, web **70 unit + 9 browser**.
-- **Pull requests waiting for the owner's review,** merged with a merge commit in this order: #23, #24, #25, #26,
-  then `feat/public-demo`, which is built on the other four.
+  hosting kit (`render.yaml`, `apps/web/vercel.json`, `docs/deploy.md`); a note when no result is an exact match.
+- **Tests:** api **212 unit + 28 integration**, worker **170 unit + 15 integration**, web **73 unit + 10 browser**.
+- **Pull requests:** #23 to #27 are merged into `main`. `gh pr list` shows what is waiting for the owner's review.
 - **Local dev stores:** keyword index `code_chunks_v2` (set `OPENSEARCH_INDEX=code_chunks_v2` for the api, also before
   `docker compose`); `chunk_windows` is filled. The old `code_chunks` index is kept, unused.
 
@@ -24,11 +23,11 @@ Updated 2026-12-27. Read this first in a new session, then `CLAUDE.md` and `docs
 
 | # | Item | Who / model | Notes |
 |---|---|---|---|
-| 1 | Review and merge the open pull requests | owner | Order above. |
-| 2 | **Deploy** | owner creates the accounts, then Sonnet | `docs/deploy.md`. Then put the URL in the README and in GitHub's "About" box. |
+| 1 | **Deploy** | owner creates the accounts, then Sonnet | `docs/deploy.md`. Then put the URL in the README and in GitHub's "About" box. |
+| 2 | "Did you mean" for misspelled names | Sonnet | Measured first: the index names the right identifier for 97 of 106 misspellings. A new feature, so ask first. |
 | 3 | Rebuild the evaluation stores and re-capture | Sonnet | The Markdown line fix changed chunk ids, so `candidates.json` still holds the old chunks. Ask first: it re-ingests the corpus. Never against the dev stores. |
 | 4 | Query-dependent weights | Opus | Write new held-out queries first; the current test split is spent. |
-| later | Relevance cut-off, re-index with deletion, on-demand indexing, HNSW, Redis cache, the AKS showcase | mixed | `docs/roadmap.md` |
+| later | Re-index with deletion, on-demand indexing, HNSW, Redis cache, the AKS showcase | mixed | `docs/roadmap.md` |
 
 **Model key:** Sonnet for well-specified building, tests and docs; Opus for design decisions and hard debugging.
 

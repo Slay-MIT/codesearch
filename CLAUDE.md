@@ -66,15 +66,15 @@ Tuned 2026-12-19 (`docs/ranking-evaluation.md`, "Tuning log"): nDCG@10 dev 0.546
 0.533 -> 0.614, both beyond noise; the fusion weights are unchanged, the gains are retrieval fixes. The test
 split is now spent: further tuning needs new held-out queries.
 
-`apps/web` (Next 16, React 19, Tailwind 4) — 70 unit tests (Jest, pure logic only) + 9
+`apps/web` (Next 16, React 19, Tailwind 4) — 73 unit tests (Jest, pure logic only) + 10
 Playwright tests (smoke walkthrough; expanding long results; results don't wait for a hanging facets call; a page
-opened while the api starts recovers by itself, and gives up after 12 more attempts). Client components: `CodePreview` (expand/collapse, no fetching) and
+opened while the api starts recovers by itself, and gives up after 12 more attempts; the "No exact match" notice). Client components: `CodePreview` (expand/collapse, no fetching) and
 `RetryWhileUnavailable` (`router.refresh()` every 5 s, 12 times, when the api does not answer);
 facets are passed as a promise and the filter row streams in under its own Suspense: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
 the api's `GET /search` and `GET /search/facets` during rendering via `API_URL` (default
 `http://localhost:3001`; server-side only). `src/lib/` = response validation, error mapping,
-badge math, formatting, filters, facets; `src/components/` = form with filters, result card,
-"why it ranked here" bars, degraded/error notices. `e2e/` = the Playwright test and a fake api.
+badge math, formatting, filters, facets, `isMeaningOnly`; `src/components/` = form with filters, result card,
+"why it ranked here" bars, notices (degraded, error, no exact match). `e2e/` = the Playwright test and a fake api.
 The web UI bundle is done.
 
 CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
@@ -247,6 +247,10 @@ docker run --rm --network codesearch_default -v "${PWD}/infra/load:/load:ro" gra
   Changing a retriever, the chunker or the labels needs `eval:capture` against the separate eval stores
   (`OPENSEARCH_INDEX=code_chunks_eval_v3`, database `codesearch_eval`), never the dev ones.
   `code_chunks_eval` (old analyzer) is kept so the 2026-12-08 capture can be reproduced.
+- Never hide results below a similarity. Measured 2026-12-27: nonsense and the right answers to misspelled names have the
+  same scores (`docs/ranking-evaluation.md`, tuning log 5). The page says "No exact match in the code" instead
+  (`isMeaningOnly`). Anything on the page that names a match must stay consistent with that notice: the preview's button
+  names the whole identifier (`CliRunner` for `CliRunn`).
 - CI: the repo's default `GITHUB_TOKEN` is read-only. The `security-scan` job
   declares its own `permissions` (incl. `security-events: write`) so CodeQL can
   upload results; keep permissions per-job, never repo-wide. CodeQL "default
@@ -256,6 +260,8 @@ docker run --rm --network codesearch_default -v "${PWD}/infra/load:/load:ro" gra
   their *base*, not `main`. Merge parents first and retarget the child to `main`.
   Check a PR is still open before pushing more commits to its branch (two doc
   commits once landed on a branch after it had merged and never reached `main`).
+  A branch that had merged its sibling branches can show as conflicting on GitHub once those are in `main`, although
+  nothing conflicts: merge `origin/main` into it, check that the tree did not change, push, and wait for CI again.
   `gh` lives at `C:\Program Files\GitHub CLI\gh.exe` (call by full path if PATH is stale).
 - Windows/PowerShell 5.1: pass multi-line commit messages via `git commit -F <file>`;
   double quotes inside a here-string are mangled when passed to native commands.
