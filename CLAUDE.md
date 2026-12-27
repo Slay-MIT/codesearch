@@ -239,6 +239,8 @@ docker run --rm --network codesearch_default -v "${PWD}/infra/load:/load:ro" gra
   not be faster than the first step (it once overloaded the old build and left a queue).
 - Hosting: `render.yaml` deploys on changes under its `buildFilter.paths`; a new package the api needs must be added
   there too. Its health check is `/health`, never `/ready`. Secrets are `sync: false`, never values.
+  `OPENSEARCH_INDEX` is named twice on purpose, in `render.yaml` and in the guide's worker command: keep them equal
+  (Compose would otherwise take the local index name from the shell). Never add keep-alive pings.
 - Known limitation: no stemming (`request` ≠ `requests`); tracked in the roadmap.
 - Ranking (`src/ranking/`) stays pure: no I/O, and time is passed in as `now`.
   Any change to a normaliser or weight must update `docs/ranking.md`, and must
