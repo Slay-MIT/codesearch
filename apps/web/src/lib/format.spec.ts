@@ -1,5 +1,5 @@
 import { apiBaseUrl } from "./config";
-import { formatStars, githubUrl, snippet, timeAgo } from "./format";
+import { formatStars, githubUrl, timeAgo } from "./format";
 
 describe("formatStars", () => {
   it.each([
@@ -41,18 +41,6 @@ describe("githubUrl", () => {
   });
   it("encodes each path segment but keeps the slashes", () => {
     expect(githubUrl("a/b", "docs/my file#1.md", 1, 2)).toContain("/docs/my%20file%231.md#");
-  });
-});
-
-describe("snippet", () => {
-  it("returns short content whole, without trailing blank lines", () => {
-    expect(snippet("a\nb\n\n", 5)).toEqual({ text: "a\nb", truncated: false });
-  });
-  it("cuts long content and says so", () => {
-    expect(snippet("1\n2\n3\n4", 2)).toEqual({ text: "1\n2", truncated: true });
-  });
-  it("does not cut content that is exactly the limit", () => {
-    expect(snippet("1\n2", 2).truncated).toBe(false);
   });
 });
 

@@ -31,18 +31,15 @@ export function timeAgo(iso: string | null, now: Date): string {
 }
 
 /**
- * Deep link to the chunk on GitHub. `HEAD` resolves to the default branch, so
- * line numbers can drift if the file changed since it was indexed.
+ * Deep link to the chunk on GitHub. `HEAD` resolves to the default branch *today*: the index
+ * does not record which commit it read, so if the file changed since it was indexed the lines
+ * can drift (see `GITHUB_LINK_NOTE`). A pinned link needs the commit stored per chunk.
  */
+export const GITHUB_LINK_NOTE =
+  "Opens the file on the repository's current default branch; lines may have moved since it was indexed";
+
 export function githubUrl(repo: string, path: string, startLine: number, endLine: number): string {
   const enc = (s: string) => s.split("/").map(encodeURIComponent).join("/");
   const lines = endLine > startLine ? `L${startLine}-L${endLine}` : `L${startLine}`;
   return `https://github.com/${enc(repo)}/blob/HEAD/${enc(path)}#${lines}`;
-}
-
-/** First `maxLines` lines of a chunk, and whether anything was cut. */
-export function snippet(content: string, maxLines: number): { text: string; truncated: boolean } {
-  const lines = content.replace(/\s+$/, "").split("\n");
-  if (lines.length <= maxLines) return { text: lines.join("\n"), truncated: false };
-  return { text: lines.slice(0, maxLines).join("\n"), truncated: true };
 }
