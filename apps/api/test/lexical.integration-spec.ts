@@ -58,6 +58,15 @@ run("OpenSearchLexicalRetriever (live OpenSearch)", () => {
     expect(hits.map((h) => h.path)).toEqual(["session.py", "client.py"]);
   });
 
+  it("keeps the score ratios the ranking was tuned on, whichever OpenSearch version answers", async () => {
+    // Fusion divides each score by the query's best one (docs/ranking.md), so the ratios are what counts, not the
+    // numbers: OpenSearch 3 replaced its BM25 class. Ratios that moved would change the ranking without any error.
+    const hits = await retriever.search("def class session", {}, 5);
+    expect(hits.map((h) => h.path)).toEqual(["session.py", "client.py", "limits.ts", "retry.py"]);
+    const ratios = hits.map((h) => h.bm25 / hits[0].bm25);
+    [1, 0.609, 0.4987, 0.4368].forEach((expected, i) => expect(ratios[i]).toBeCloseTo(expected, 3));
+  });
+
   it("maps ranking metadata, and tolerates a chunk that has none", async () => {
     const [withMeta] = await retriever.search("retry_with_backoff", {}, 1);
     expect(withMeta).toMatchObject({ chunkId: "1", stars: 900, repo: "o/py-lib", startLine: 1, endLine: 3 });
