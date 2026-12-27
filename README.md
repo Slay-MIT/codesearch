@@ -5,10 +5,19 @@
 
 **Search open-source code by name or by meaning, and see why each result ranked where it did.**
 
-Type `HTTPAdapter` and the class definition comes first, ahead of the files that only use it.
-Type *"show a progress bar while a long task runs"* and you get `click.progressbar`, its examples and
-the httpx guide to download progress bars. Every result shows its working: how much of its score came from the
-keyword match, from meaning, from the repository's popularity and from how recently it was updated.
+Keyword search is precise for exact names like `HTTPAdapter` but can struggle with *"retry failed HTTP
+requests"* when the code uses different words (`max_retries`, `Retry`); embedding search copes better
+with the second but blurs exact names. CodeSearch runs both on every query over a fixed corpus of 15 open-source
+repositories (Python, JavaScript, TypeScript, Go), fuses the two lists with a custom ranking layer, and
+shows each result's score broken down into its signals.
+
+![Search results for HTTPAdapter: the class definition in psf/requests ranks first, with line numbers, the matching line flagged, and bars showing the keyword, meaning, recency and popularity shares of its score](docs/images/search-identifier.png)
+
+- **An exact name:** in the indexed corpus, `HTTPAdapter` ranks the chunk of `psf/requests`
+  `adapters.py` that defines `class HTTPAdapter(BaseAdapter)` first, with the definition line flagged.
+- **A question:** *"show a progress bar while a long task runs"* returns the httpx progress-bar guide,
+  `click`'s `progressbar` implementation and its example, though none of them uses that sentence
+  ([screenshot](docs/images/search-natural-language.png)).
 
 ## Features
 
@@ -16,16 +25,21 @@ keyword match, from meaning, from the repository's popularity and from how recen
   (OpenSearch); questions and paraphrases go through sentence embeddings (Postgres + pgvector).
   Both run on every query and their results are fused.
 - **Built for code, not prose.** The keyword index understands `snake_case` and `camelCase`,
-  and knows where each name is *defined*, so definitions beat call sites. Long files
+  and knows where each name is *defined*, so definitions get a ranking boost over call sites (a boost,
+  not a guarantee that a definition is always first). Long files
   are embedded in windows the model reads in full, so the end of a function counts as much as its start.
 - **Explainable ranking.** One score from four signals (keyword, meaning, popularity, recency),
   returned per result by the API and drawn as bars in the UI.
-- **Filters and shareable links.** Narrow by language and repository; every search is a URL, and each
-  result links to the exact lines on GitHub.
+- **Readable results.** Code previews carry the file's own line numbers, flag lines that contain an
+  identifier from the query, and expand in place to the whole chunk (keyboard accessible, no page reload).
+- **Filters and shareable links.** Narrow by language and repository; every search is a URL (Back
+  works), and each result links to its lines on GitHub. Filter options load alongside the search and
+  never delay the results.
 - **Degrades instead of failing.** If one store is down you still get the other side's results,
-  clearly marked as partial. `/health` and `/ready` are ready for a load balancer or Kubernetes.
-- **Quality is measured, not eyeballed.** A labelled query set scores every ranking change, and CI
-  blocks changes that make search worse.
+  clearly marked as partial; if the api is down the page says so. `/health` is liveness, `/ready`
+  checks every dependency.
+- **Quality is measured, not eyeballed.** 60 labelled queries score ranking changes offline, and a
+  unit test fails if fusion quality on the frozen candidate set drops below its floor.
 
 ## Quick start
 
@@ -39,8 +53,11 @@ docker compose -f infra/docker/docker-compose.yml --profile app up -d --build --
 ```
 
 Open <http://localhost:3000>. The first command builds the worker image and starts OpenSearch and
-Postgres; the second builds and starts the api and the web app, and returns once search is ready.
-Index another public repository with `... run --rm worker src.cli --repo owner/name`.
+Postgres; the second builds and starts the api and the web app, and returns once search is ready
+(`--wait` blocks on the api's `/ready`). Stop with
+`docker compose -f infra/docker/docker-compose.yml --profile app stop api web`; `docker compose ... down`
+stops everything and keeps the data (only `down -v` deletes it). Ports 3000, 3001, 5432, 9200 and 6379
+must be free.
 
 ### From source (for development)
 
@@ -53,8 +70,9 @@ pnpm install
 # Index the 15 bundled repositories (one-off; no GitHub token needed)
 cd services/ingestion-worker
 python -m venv .venv-full
-.venv-full/Scripts/pip install -r requirements-dev.txt     # on macOS/Linux: .venv-full/bin/pip
-.venv-full/Scripts/python -m src.cli
+# macOS/Linux (PowerShell: use .venv-full\Scripts\pip and .venv-full\Scripts\python)
+.venv-full/bin/pip install -r requirements-dev.txt
+.venv-full/bin/python -m src.cli
 cd ../..
 
 pnpm --filter api dev    # terminal 1: API on http://localhost:3001
@@ -119,21 +137,38 @@ measured and rejected (Reciprocal Rank Fusion, min-max scaling): [`docs/ranking.
 
 ## Search quality
 
-60 labelled queries over the 15 bundled repositories: exact names (`HTTPAdapter`), how-to questions
-("show a progress bar") and paraphrases ("don't block the app when the log output is slow"). 36 are
-used for tuning; 24 are held out and scored once. The metric is nDCG@10 (1.0 = the ideal first page),
-with 95% bootstrap confidence intervals.
+60 labelled queries over the 15 bundled repositories, 20 each of exact names (`HTTPAdapter`), how-to
+questions ("show a progress bar") and paraphrases ("don't block the app when the log output is slow"),
+plus 8 with no answer in the corpus. 36 are used for tuning; 24 are held out and were scored once.
+The metric is nDCG@10: how close the first page is to the ideal order (1.0 = ideal). It is a ranking
+score, not a percentage of correct answers. Intervals are 95% paired-bootstrap intervals over queries.
 
-| nDCG@10 | before tuning | now | change [95% interval] |
+Retrieval fixes (code-aware tokenizer, definition boosting, multi-window embeddings) against the
+previous version of the hybrid engine:
+
+| nDCG@10, hybrid | previous version | now | change [95% interval] |
 |---|---|---|---|
 | Tuning queries (36) | 0.546 | **0.653** | +0.107 [+0.018, +0.202] |
 | **Held-out queries (24)** | 0.533 | **0.614** | **+0.081 [+0.016, +0.161]** |
 
-Exact-name queries on the held-out set score 0.937. A CI test fails any change that drops the
-tuning score below 0.65. Known weak spot: for some paraphrased questions, keyword search alone still
-does slightly better than the hybrid (0.628 vs 0.614 overall on held-out queries); query-aware
-weighting is on the roadmap. Method and every experiment, including the ones that failed:
-[`docs/ranking-evaluation.md`](docs/ranking-evaluation.md).
+The hybrid against each retriever alone, on the held-out queries:
+
+| Held-out nDCG@10 | all | exact names | how-to | paraphrases |
+|---|---|---|---|---|
+| Hybrid (production) | 0.614 | 0.937 | 0.551 | 0.354 |
+| Keyword only (BM25) | **0.628** | **0.995** | **0.582** | 0.308 |
+| Semantic only | 0.500 | 0.540 | 0.490 | **0.468** |
+
+On unseen queries the hybrid does **not** beat keyword search overall (−0.015, interval [−0.070, +0.034],
+so the difference may be noise); it sits between the two retrievers on every query type, so it is never
+the worst of the three, while keyword search is weakest on paraphrases and semantic search on exact names.
+One fixed weighting for every query type is the limit; query-aware weighting is the next experiment.
+
+Caveats: the queries and labels were written with AI assistance (Claude) and reviewed by a second AI
+model (ChatGPT), not by independent human judges, and 24 held-out queries only detect large
+differences. The scores replay a frozen capture of retriever output (`candidates.json`), so they
+measure fusion; a live retrieval change needs a new capture. Method, every experiment (including the
+failed ones) and all limitations: [`docs/ranking-evaluation.md`](docs/ranking-evaluation.md).
 
 ## API
 
@@ -169,32 +204,89 @@ JavaScript/TypeScript: expressjs/express, sindresorhus/p-limit, colinhacks/zod,
 typestack/class-validator, typestack/class-transformer.
 Go: spf13/cobra, go-chi/chi, gorilla/mux, julienschmidt/httprouter, rs/zerolog.
 
-Add any public repository with `python -m src.cli --repo owner/name` (or list it in
-`services/ingestion-worker/config/repos.yaml`). `--dry-run` shows the file count and GitHub request
-cost first, without downloading anything.
+The corpus is whatever `services/ingestion-worker/config/repos.yaml` lists. `--repo owner/name` picks
+from that list (it refuses unknown names, so a typo cannot index the wrong repository). To add one:
+
+1. Add a line to `repos.yaml`, e.g. `- {owner: tj, name: commander.js, languages: [js]}`.
+2. Check the cost: `python -m src.cli --repo tj/commander.js --dry-run` (from
+   `services/ingestion-worker`; lists files and GitHub requests, writes nothing).
+3. Index it: `python -m src.cli --repo tj/commander.js` (from source), or with Docker, rebuild the
+   worker image, which copies `config/` in at build time:
+   `docker compose -f infra/docker/docker-compose.yml --profile worker run --rm --build worker src.cli --repo tj/commander.js`.
+
+Each repository costs 2 GitHub requests; without `GITHUB_TOKEN`, GitHub allows 60 an hour.
 
 ## Development
 
 ```bash
+pnpm install --frozen-lockfile                # Node 20.9+, pnpm 9
 pnpm lint; pnpm typecheck; pnpm test          # api + web unit tests, no services needed
-RUN_INTEGRATION=1 pnpm test                   # + real OpenSearch/Postgres and the real model
-pnpm --filter web e2e                         # browser test against a fake api
-pnpm --filter api eval                        # ranking quality on the labelled queries, offline
-cd services/ingestion-worker && python -m pytest tests -q
+pnpm --filter api eval                        # ranking quality on the labelled queries: offline, no Docker
+pnpm --filter api eval --split=test           # the same on the held-out queries
+pnpm --filter web exec playwright install chromium   # once
+pnpm --filter web e2e                         # browser tests: production build against a fake api
+RUN_INTEGRATION=1 pnpm test                   # + real OpenSearch/Postgres and the real model (stores up)
+
+cd services/ingestion-worker
+python -m venv .venv && .venv/bin/pip install -r requirements-integration.txt   # Windows: .venv\Scripts\...
+.venv/bin/python -m pytest tests -q           # unit; integration tests need RUN_INTEGRATION=1
 ```
+
+In PowerShell, set the flag with `$env:RUN_INTEGRATION="1"`. The browser tests use a fake api: they
+check the UI, not retrieval quality.
+
+**Run integration tests against a disposable database.** They use the stores named by `OPENSEARCH_HOST`
+and `POSTGRES_DSN`. Rows are written under unique repository names and deleted afterwards, the
+OpenSearch tests use a uniquely named scratch index that is dropped, and one worker test uses a
+throwaway Postgres schema that is dropped. But the Postgres tests also run the worker's idempotent
+schema setup against the configured database's shared `code_chunks` and `chunk_windows` tables:
+`CREATE EXTENSION/TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS` and
+`ALTER COLUMN embedding DROP NOT NULL`. Nothing is dropped, but those statements do alter your real tables
+if they are in that database, so do not point the tests at data you care about:
+
+```bash
+docker exec codesearch-postgres psql -U codesearch -d postgres -c "CREATE DATABASE codesearch_it"
+export POSTGRES_DSN=postgresql://codesearch:codesearch_dev_only@localhost:5432/codesearch_it   # PowerShell: $env:POSTGRES_DSN="..."
+RUN_INTEGRATION=1 pnpm --filter api test        # and the worker's tests/integration, same variables
+docker exec codesearch-postgres psql -U codesearch -d postgres -c "DROP DATABASE codesearch_it"
+```
+
+(Run this way on 2026-12-22: 6 api and 15 worker Postgres integration tests passed, the tables were
+created empty, and the dev database was not touched.)
 
 Design notes: [`docs/tech-stack.md`](docs/tech-stack.md) (every technology choice and its
 alternatives), [`docs/ranking.md`](docs/ranking.md), [`docs/ranking-evaluation.md`](docs/ranking-evaluation.md),
 [`docs/hosting-options.md`](docs/hosting-options.md).
 
+## Known limitations
+
+- **Fixed corpus.** Repositories are added through `repos.yaml` and a worker run, not from the UI.
+- **Re-indexing never deletes.** Chunk ids come from repository, path and line range, so a file that
+  shrinks, moves or disappears upstream leaves its old chunks searchable until the stores are rebuilt.
+- **The two stores are written separately.** If the OpenSearch write fails after the Postgres one, a
+  chunk can exist on one side only until the next successful run (it is then found by one retriever).
+- **GitHub links follow the default branch.** The index does not record the commit it read, so links
+  use `blob/HEAD` and lines can drift if the file changed since indexing.
+- **Readiness is all-or-nothing.** `/ready` fails if either store is down, although `/search` still
+  serves partial results; behind readiness-based routing the fallback is not reachable.
+- **Exact vector search.** pgvector scans every window (fine at ~12k windows); an approximate index
+  (HNSW) would need measuring against exact results first.
+- **Results depend slightly on `limit`**, because scores are normalised within the candidate pool
+  (`max(limit, 50)` per retriever).
+- **There is never "no results"** for a free-text query: semantic search always returns the closest
+  chunks, so nonsense queries get low-scoring meaning-only matches.
+- **No stemming:** `request` and `requests` are different keywords; semantic search usually covers it.
+- **Markdown line ranges** were fixed on 2026-12-22. Stores indexed before that keep the old ranges
+  (sometimes a few lines off; the UI then shows Markdown previews without line numbers) until rebuilt
+  into fresh stores.
+
 ## Roadmap
 
-- Public hosted instance
-- Index any public repository on demand from the UI, with job status
-- Incremental re-indexing: re-embed only changed files and drop deleted code
-- Approximate vector index (HNSW) for larger corpora
-- Query-aware weighting (keyword-heavy for names, meaning-heavy for sentences)
-- Result caching
+- Public hosted instance (read-only, over the bundled corpus)
+- Incremental re-indexing that also removes deleted code, with the indexed commit stored per chunk
+- Query-aware weighting (keyword-heavy for names, meaning-heavy for sentences), measured on new
+  held-out queries
+- Approximate vector index (HNSW), evaluated against exact search
 
 Build order and status: [`docs/roadmap.md`](docs/roadmap.md).
 

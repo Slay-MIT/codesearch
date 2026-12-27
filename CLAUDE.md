@@ -15,7 +15,9 @@ How to run everything locally, end to end, with a checklist of what to try: `doc
 **Starting a new session? Read `docs/continue.md` first** (state, setup checks,
 remaining steps with model + time for each, session plan).
 
-`services/ingestion-worker` (Python) — 153 unit + 15 integration tests passing:
+`services/ingestion-worker` (Python) — 165 unit tests passing (2026-12-22; 15 integration tests, last
+run green before that). `chunk_markdown` numbers chunks from the source lines since 2026-12-22 (dev and
+eval stores still hold the old Markdown ranges):
 - `config.py`, `chunker.py`, `github_fetcher.py` (`iter_files`: content from one
   repo archive, 2 requests per repo in total; `list_files`: tree only, for `--dry-run`;
   also `get_repo_metadata`:
@@ -63,8 +65,10 @@ Tuned 2026-12-19 (`docs/ranking-evaluation.md`, "Tuning log"): nDCG@10 dev 0.546
 0.533 -> 0.614, both beyond noise; the fusion weights are unchanged, the gains are retrieval fixes. The test
 split is now spent: further tuning needs new held-out queries.
 
-`apps/web` (Next 16, React 19, Tailwind 4) — 64 unit tests (Jest, pure logic only) + 1
-Playwright smoke test: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
+`apps/web` (Next 16, React 19, Tailwind 4) — 70 unit tests (Jest, pure logic only) + 3
+Playwright tests (smoke walkthrough; long result expands in place; results don't wait for a hanging
+facets call). `CodePreview` is the only client component (expand/collapse toggle, no fetching);
+facets are passed as a promise and the filter row streams in under its own Suspense: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
 the api's `GET /search` and `GET /search/facets` during rendering via `API_URL` (default
 `http://localhost:3001`; server-side only). `src/lib/` = response validation, error mapping,
 badge math, formatting, filters, facets; `src/components/` = form with filters, result card,
