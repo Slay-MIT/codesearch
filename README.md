@@ -119,8 +119,8 @@ api on Render (from [`render.yaml`](render.yaml)), Postgres on Neon and OpenSear
 | `apps/web` | Next.js 16, React 19, Tailwind | Server-rendered search page, filters, "why it ranked here" bars |
 | `apps/api` | NestJS 11, TypeScript | Query validation, parallel retrieval, rank fusion, health and readiness |
 | `services/ingestion-worker` | Python | Downloads each repo as one archive, chunks code and docs, extracts defined names, embeds |
-| Keyword index | OpenSearch 2 | BM25 with a code-aware analyzer and a `defines` field |
-| Vector store | Postgres 16 + pgvector | 384-dimension embeddings (all-MiniLM-L6-v2), several windows per chunk |
+| Keyword index | OpenSearch 2 or 3 | BM25 with a code-aware analyzer and a `defines` field |
+| Vector store | Postgres 16 or 18 + pgvector | 384-dimension embeddings (all-MiniLM-L6-v2), several windows per chunk |
 | Packaging | Docker, Compose | One image each for api (model baked in), web (standalone Next.js) and worker; Compose runs the whole stack |
 | CI | GitHub Actions | Lint, typecheck, unit, integration (real OpenSearch and Postgres), browser test, the full stack from the Docker images, Gitleaks, CodeQL |
 

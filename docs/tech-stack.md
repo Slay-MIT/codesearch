@@ -72,7 +72,7 @@ tests could not.
 - **Two requirement tiers** (test, integration, dev): CI installs the lean set,
   so it never downloads PyTorch.
 
-## Item: Lexical search store *(built)*: OpenSearch 2.17
+## Item: Lexical search store *(built)*: OpenSearch
 - **Why OpenSearch:** it's the standard engine for BM25 keyword search, with
   custom analyzers. We need a **code-aware analyzer** that splits `RateLimiter`
   and `retry_with_backoff` into parts while keeping the original token. The
@@ -84,6 +84,9 @@ tests could not.
   relevance tuning and analyzers); Meilisearch/Typesense (easier, less control).
 - **Trade-off we accepted:** OpenSearch is the heaviest piece to host (JVM,
   memory). See "Hosting" below.
+- **Versions:** 2.17 locally, while a host picks its own, and OpenSearch 3 replaced the class that computes
+  BM25. The fusion divides every score by the query's best one, so only the ratios between scores matter. A
+  test pins those ratios, and CI runs it on 2.17, 2.19 and 3.8.
 
 ## Item: Semantic search store *(built)*: Postgres + pgvector
 - **Why pgvector:** vectors stored next to ordinary columns in Postgres. We can
@@ -295,10 +298,14 @@ Versions checked against the npm registry on 2026-12-07 (Next 16.5.0 needs Node 
   at most 1,000 results per search, no semantic search and no control over ranking).
 
 ## Item: CI for integration + e2e *(built)*: GitHub Actions service containers + Playwright
-- **api integration job:** OpenSearch and `pgvector/pgvector:pg16` start as service containers; the api's
+- **api integration job:** OpenSearch and Postgres with pgvector start as service containers; the api's
   `*.integration-spec.ts` files run with `RUN_INTEGRATION=1`. The same step in `unit-tests` skips them
   (flag unset), which keeps that job fast. When it was added, CI went from 175 to 200 api tests. It is a separate job
   from the worker's integration job so the two run in parallel and one failure does not hide the other.
+- **Version matrix (2026-12-27):** both integration jobs run three times: on the local versions, and on the oldest
+  and the newest OpenSearch that Aiven can create, each with Postgres 18, Neon's default. Both jobs share one list
+  through a YAML anchor. The alternative, moving local development to the hosted versions, means filling every
+  local database again (Postgres 18 refuses to open 16's files), and would still test only one of the versions.
 - **Model cache:** transformers.js stores the model inside its own package folder, so that folder is what
   gets cached. The key hashes the file that names the model and `apps/api/package.json` (which pins the
   library), so changing either one gets a fresh download. Checked: first run missed, a re-run restored it.

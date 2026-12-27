@@ -39,14 +39,15 @@ because its free plan lets you choose only a region group, not a region. Then pu
 A different `region` must be committed to `main` before step 3: Render cannot move a service later.
 
 **OpenSearch on [Aiven](https://aiven.io/free-opensearch).** Create a service: OpenSearch, service tier
-Free. CodeSearch is tested with OpenSearch 2.17, which Aiven has upgraded to 2.19: choose 2.19 if the form
-offers a version. Version 3 has not been tried with it. When it is running, copy its service URI, which looks like
-`https://avnadmin:PASSWORD@HOST:PORT`. Go straight on to step 2: Aiven can power off a new free service
-that stays empty within hours.
+Free. Every version Aiven could create on 2026-12-27 passed CodeSearch's store tests: 2.19, 3.3, 3.6 and 3.8.
+If the form offers a choice, take 2.19: on it, searches over the whole corpus ranked exactly as on the local
+2.17. When it is running, copy its service URI, which looks like `https://avnadmin:PASSWORD@HOST:PORT`. Go
+straight on to step 2: Aiven can power off a new free service that stays empty within hours.
 
-**Postgres on [Neon](https://neon.com).** Create a project in the matching AWS region and copy its
-connection string with connection pooling **off** (the host must not contain `-pooler`). The api keeps its
-own small pool and sets a statement timeout when it connects, which a pooler in between may refuse.
+**Postgres on [Neon](https://neon.com).** Create a project in the matching AWS region, with the default
+Postgres 18 (16 is tested too), and copy its connection string with connection pooling **off** (the host must
+not contain `-pooler`). The api keeps its own small pool and sets a statement timeout when it connects, which a
+pooler in between may refuse.
 
 There is nothing to set up inside either database: step 2 creates the index, the tables and the pgvector
 extension.
@@ -183,6 +184,7 @@ Sources: [Render free instances](https://render.com/docs/free),
 [Render secret files](https://render.com/docs/docker-secrets), [Neon plans](https://neon.com/docs/introduction/plans),
 [Neon pooling](https://neon.com/docs/connect/connection-pooling),
 [Neon regions](https://neon.com/docs/introduction/regions),
+[Neon Postgres versions](https://neon.com/docs/reference/compatibility),
 [Aiven version end of life](https://aiven.io/docs/platform/reference/eol-for-major-versions),
 [Aiven terms](https://aiven.io/terms),
 [Render rollbacks](https://render.com/docs/rollbacks),
