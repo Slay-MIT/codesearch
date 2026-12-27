@@ -1,4 +1,4 @@
-import { SearchError, fetchSearch, parseSearchResponse } from "./search";
+import { type RetrieverName, SearchError, fetchSearch, isMeaningOnly, parseSearchResponse } from "./search";
 
 const SIGNALS = { lexical: 1, semantic: 0.5, popularity: 0.2, recency: 0.9 };
 const CONTRIBUTIONS = { lexical: 0.35, semantic: 0.225, popularity: 0.02, recency: 0.09 };
@@ -58,6 +58,28 @@ describe("parseSearchResponse", () => {
     } catch (e) {
       expect((e as SearchError).kind).toBe("unexpected");
     }
+  });
+});
+
+describe("isMeaningOnly", () => {
+  const found = (...matchedBy: RetrieverName[]) => result({ breakdown: { ...result().breakdown, matchedBy } });
+  const check = (results: unknown[], degraded: RetrieverName[] = []) =>
+    isMeaningOnly(parseSearchResponse(response({ results, degraded })));
+
+  it("is true when keyword search found none of the results", () => {
+    expect(check([found("semantic"), found("semantic")])).toBe(true);
+    expect(check([found("semantic"), found("lexical", "semantic")])).toBe(false);
+  });
+
+  it("describes only the results it is given, not what ranks below them", () => {
+    const ranked = [...Array.from({ length: 10 }, () => found("semantic")), found("lexical")];
+    expect(check(ranked.slice(0, 10))).toBe(true); // the page at limit=10
+    expect(check(ranked)).toBe(false); // the same search at limit=11
+  });
+
+  it("stays out of the way of the messages for no results and for keyword search being down", () => {
+    expect(check([])).toBe(false);
+    expect(check([found("semantic")], ["lexical"])).toBe(false);
   });
 });
 

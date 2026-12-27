@@ -68,6 +68,18 @@ describe("SearchService", () => {
     expect(res.results.map((r) => r.chunkId)).toEqual(["z"]);
   });
 
+  it("can return a page without the keyword match that exists just below it", async () => {
+    // Ten strong meaning-only hits outscore the one keyword hit. So "no keyword match on this page"
+    // never means "no keyword match": the web app's notice must not claim more than the page shows.
+    const meaning = Array.from({ length: 10 }, (_, i) => sem(`s${i}`, 0.9 - i * 0.01));
+    const { service } = setup([lex("exact", 5)], meaning);
+    const keywordOnPage = async (limit: number) =>
+      (await service.search("q", {}, limit, NOW)).results.filter((r) => r.breakdown.matchedBy.includes("lexical"));
+
+    expect(await keywordOnPage(10)).toEqual([]);
+    expect((await keywordOnPage(11)).map((r) => r.chunkId)).toEqual(["exact"]);
+  });
+
   describe("graceful degradation", () => {
     let warn: jest.SpyInstance;
     beforeEach(() => {

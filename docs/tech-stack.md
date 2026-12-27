@@ -425,10 +425,21 @@ job builds all three and runs them end to end (index a small repo, search throug
 - **`vercel.json` installs only the web package**, which keeps the api's native libraries out of the build.
 - **Alternatives:** `docs/hosting-options.md` (one VM, Railway, Fly.io, the api on Vercel, Azure).
 
+## Item: Results without a keyword match *(built)*: a sentence instead of a threshold
+**Stack:** nothing new. A pure function in the web app (`isMeaningOnly`) reads `matchedBy`, which the api already returns.
+- **What:** when none of the results on the page is a keyword match, the page says "These results were found by meaning
+  only" and suggests the full identifier or a spelling check (and adjusting the filters, when some are set).
+- **Why it speaks only of the page:** the web app sees ten results, and a keyword match can be the eleventh.
+- **Why not hide weak matches:** measured, and no similarity separates nonsense from the right answer to a misspelled name
+  (`docs/ranking-evaluation.md`, tuning log 5).
+- **Alternatives:** a cross-encoder that judges each query and result together (a second model to load and run on a
+  512 MB host; not measured); correcting the name, which is the next step (table below).
+
 ## Items still to build *(planned; choices are current plans)*
 
 | Item | Planned stack | Why / notes |
 |---|---|---|
+| "Did you mean" | OpenSearch **term suggester** on `defines` | Already running, so no new service. Allowing one edit it named the right identifier for 97 of 106 misspellings, never a wrong one. |
 | On-demand indexing | Redis-backed job queue, long-running Python worker (library TBD) | Lets users add any public repo. Needs limits on size and request rate. |
 | Keep it fresh | Content hashes per file, scheduled job | Re-embed only what changed and delete what is gone. |
 | Vector index | pgvector **HNSW** | Semantic search scans every window today (~3 per chunk): fine at 12k, slow at hundreds of thousands. An HNSW index cannot serve the `GROUP BY`: take the nearest N windows first, then group. |

@@ -55,10 +55,14 @@ free options were researched in `docs/hosting-options.md`.)
 
 - [x] `services/ingestion-worker`: **fix markdown line numbers** (2026-12-22). `chunk_markdown` now finds paragraphs in the original line list (LF/CRLF, any run of blank or whitespace-only lines) and a chunk's text is exactly its source lines; 12 regression tests. **Still to do:** line numbers are part of the chunk id, so existing stores keep the old Markdown ranges until rebuilt into fresh stores, and the evaluation capture (`candidates.json`) still holds the old chunks: re-capture against rebuilt eval stores before quoting new numbers.
 - [ ] **Query-dependent weights** **O**. On held-out queries keyword search alone (0.628) still edges out hybrid (0.614), and semantic alone wins on paraphrases. Try keyword-heavy weights for a single identifier and semantic-heavier ones for a sentence. Write new held-out queries first: the test split was used on 2026-12-19.
-- [ ] **Relevance cut-off for meaning-only matches** **S**. Semantic search always returns its nearest chunks, so a
-  gibberish query (`qwxzv`) fills a page with meaning-only hits (cosine ~0.29, fused ~0.32; a good hit is 0.7+). Drop
-  semantic-only results below a minimum similarity and show "no results". Pick the threshold on the `dev` labels
-  (it must not hide labelled targets of paraphrase queries) and measure with `pnpm --filter api eval`.
+- [x] **Relevance cut-off for meaning-only matches** **S** (2026-12-27). Measured and rejected: a minimum similarity that
+  empties most nonsense pages (0.35: 60 of 80) also hides right answers to misspelled names (13 of 33). Nothing is
+  hidden; when none of the results shown is a keyword match, the page says they were found by meaning only.
+  Details: `docs/ranking-evaluation.md`, tuning log 5.
+- [ ] **"Did you mean" for misspelled names** **S**. When keyword search returns nothing at all, ask OpenSearch's term suggester for
+  the nearest name in `defines` and offer it as a link. Measured before building: the right name for 97 of 106
+  misspellings, never a wrong one, and nothing for 83 nonsense and off-topic words. Needs a field in the `/search`
+  response and the name's original spelling (the index compares in lower case).
 - [ ] `apps/api`: Redis caching layer **S**. Key = query + filters + limit + weights version; short TTL; fail open if Redis is down.
 
 ## Grow the corpus: index any public repo on demand

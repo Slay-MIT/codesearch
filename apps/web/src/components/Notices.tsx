@@ -17,6 +17,22 @@ export function DegradedBanner({ degraded }: { degraded: RetrieverName[] }) {
   );
 }
 
+/**
+ * None of the results shown was found by keyword (see isMeaningOnly). The wording stays about the
+ * results shown: a keyword match can rank just below them, so "there is none" would be a guess.
+ */
+export function MeaningOnlyNotice({ filtered }: { filtered: boolean }) {
+  const tip = filtered
+    ? "Try the full identifier, check the spelling, or adjust your filters."
+    : "Try the full identifier or check the spelling.";
+  return (
+    <div role="status" className="rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+      <p className="font-medium text-zinc-900 dark:text-zinc-100">These results were found by meaning only</p>
+      <p className="mt-0.5">No keyword matches appear in the results shown. {tip}</p>
+    </div>
+  );
+}
+
 export function ErrorNotice({ title, message, children }: { title: string; message: string; children?: ReactNode }) {
   return (
     <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
