@@ -63,8 +63,9 @@ def test_embedder_uses_lazy_import_and_returns_float_lists(monkeypatch):
 
 def test_embedder_reads_long_text_in_windows_that_fit_the_model(monkeypatch):
     class FakeTokenizer:
-        def __call__(self, text, add_special_tokens):
+        def __call__(self, text, add_special_tokens, verbose=True):
             assert add_special_tokens is False
+            assert verbose is False  # else it warns of "indexing errors", and nothing is wrong
             return {"input_ids": text.split()}
 
     class FakeST:

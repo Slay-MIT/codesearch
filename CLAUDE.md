@@ -66,15 +66,15 @@ Tuned 2026-12-19 (`docs/ranking-evaluation.md`, "Tuning log"): nDCG@10 dev 0.546
 0.533 -> 0.614, both beyond noise; the fusion weights are unchanged, the gains are retrieval fixes. The test
 split is now spent: further tuning needs new held-out queries.
 
-`apps/web` (Next 16, React 19, Tailwind 4) — 74 unit tests (Jest, pure logic only) + 10
-Playwright tests (smoke walkthrough; expanding long results; results don't wait for a hanging facets call; a page
-opened while the api starts recovers by itself, and gives up after 12 more attempts; the meaning-only notice). Client components: `CodePreview` (expand/collapse, no fetching) and
+`apps/web` (Next 16, React 19, Tailwind 4) — 82 unit tests (Jest, pure logic only) + 11
+Playwright tests (smoke walkthrough; expanding long results; results don't wait for slow facets; a page
+opened while the api starts explains the wait, recovers by itself, and gives up after 12 more attempts; the meaning-only notice). Client components: `CodePreview` (expand/collapse, no fetching) and
 `RetryWhileUnavailable` (`router.refresh()` every 5 s, 12 times, when the api does not answer);
 facets are passed as a promise and the filter row streams in under its own Suspense: server-rendered search page at `/` (`?q=&language=&repo=`) that calls
 the api's `GET /search` and `GET /search/facets` during rendering via `API_URL` (default
 `http://localhost:3001`; server-side only). `src/lib/` = response validation, error mapping,
 badge math, formatting, filters, facets, `isMeaningOnly`; `src/components/` = form with filters, result card,
-"why it ranked here" bars, notices (degraded, error, meaning only). `e2e/` = the Playwright test and a fake api.
+"why it ranked here" bars, notices (degraded, waiting, error, meaning only). `e2e/` = the Playwright test and a fake api.
 The web UI bundle is done.
 
 CI (`.github/workflows/ci.yml`) runs: lint + typecheck, unit tests, worker unit tests, worker
@@ -222,6 +222,9 @@ docker run --rm --network codesearch_default -v "${PWD}/infra/load:/load:ro" gra
   reason: it brings CORS back and exposes the api address. Validate the api's JSON
   (`parseSearchResponse`), never cast it. Next 16 needs Node >= 20.9; TypeScript stays at 5.9
   like the api. `next-env.d.ts` and `.next/` are generated and git-ignored.
+- `fetchSearch`: only the api's JSON counts as its answer. A timeout, a page or a status from the host in front of it
+  means "not ready", and the page keeps trying: never show such a status to a visitor as an error. The text for a slow
+  search appears through CSS, because React does not hydrate a server-rendered Suspense fallback.
 - `apps/web` filters and the Playwright test: filters live in the URL and the form is
   `key`ed on them (uncontrolled inputs do not reset by themselves: "clear filters" once left
   the old repo typed in). The e2e test runs against `e2e/fake-api.mjs`, which must keep the
@@ -240,7 +243,8 @@ docker run --rm --network codesearch_default -v "${PWD}/infra/load:/load:ro" gra
 - Hosting: `render.yaml` deploys on changes under its `buildFilter.paths`; a new package the api needs must be added
   there too. Its health check is `/health`, never `/ready`. Secrets are `sync: false`, never values.
   `OPENSEARCH_INDEX` is named twice on purpose, in `render.yaml` and in the guide's worker command: keep them equal
-  (Compose would otherwise take the local index name from the shell). Never add keep-alive pings.
+  (Compose would otherwise take the local index name from the shell). The region is named twice too, in `render.yaml` and
+  `apps/web/vercel.json`: move both together. Never add keep-alive pings.
 - Known limitation: no stemming (`request` ≠ `requests`); tracked in the roadmap.
 - Ranking (`src/ranking/`) stays pure: no I/O, and time is passed in as `now`.
   Any change to a normaliser or weight must update `docs/ranking.md`, and must

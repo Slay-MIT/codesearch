@@ -422,7 +422,10 @@ job builds all three and runs them end to end (index a small repo, search throug
   api that is fine.
 - **The web app waits for a sleeping api.** `RetryWhileUnavailable` re-runs the server render every 5 seconds for about
   a minute (`router.refresh()`), so the browser still never talks to the api.
-- **`vercel.json` installs only the web package**, which keeps the api's native libraries out of the build.
+- **Only the api's own JSON counts as its answer.** Render documents what a browser sees while a service wakes up, not
+  what a server gets, so a held request, a loading page, a 404, a 429 or a 503 are all "not ready yet: try again".
+- **`vercel.json` installs only the web package**, which keeps the api's native libraries out of the build, and pins the
+  function region next to the api's, so neither depends on a dashboard setting.
 - **Alternatives:** `docs/hosting-options.md` (one VM, Railway, Fly.io, the api on Vercel, Azure).
 
 ## Item: Results without a keyword match *(built)*: a sentence instead of a threshold

@@ -86,12 +86,11 @@ async function Results({ q, filters }: { q: string; filters: Filters }) {
     data = await fetchSearch(q, { baseUrl: apiBaseUrl(), filters });
   } catch (err) {
     if (!(err instanceof SearchError)) throw err; // a bug: let Next show its error page
+    if (err.kind === "not_ready" || err.kind === "unavailable") {
+      return <RetryWhileUnavailable starting={err.kind === "not_ready"} message={err.message} />;
+    }
     const title = err.kind === "bad_request" ? "That query was rejected" : "Search is unavailable";
-    return (
-      <ErrorNotice title={title} message={err.message}>
-        {err.kind === "unavailable" && <RetryWhileUnavailable />}
-      </ErrorNotice>
-    );
+    return <ErrorNotice title={title} message={err.message} />;
   }
 
   const now = new Date();

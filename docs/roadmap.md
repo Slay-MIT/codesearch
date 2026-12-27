@@ -47,6 +47,7 @@ free options were researched in `docs/hosting-options.md`.)
 - [ ] **Free public deploy** **O then S**. Web on Vercel, api on Render, Postgres on Neon, OpenSearch on Aiven.
   - [x] Make the api ready for hosted stores (2026-12-27): a login inside `OPENSEARCH_HOST`, survives connections the database closes, no database details in public responses, one embedding thread so 0.1 CPU is enough, a page that retries while a sleeping api starts.
   - [x] Deploy kit (2026-12-27): `render.yaml`, `apps/web/vercel.json` and the guide `docs/deploy.md`, rehearsed locally against stores with TLS and passwords and an api limited to 0.1 CPU / 512 MB.
+  - [x] Rehearse the guide from start to finish (2026-12-27), which fixed what a first visitor would have met: a dead end when the host answers for a sleeping api with an error status, 15 seconds of unexplained grey boxes, and results without filters.
   - [ ] Create the four accounts, fill the stores and deploy, following `docs/deploy.md` (needs the repository owner; never commit the secrets). Then add the URL to the README and to the GitHub "About" box.
 - [x] **Load test** **S** (2026-12-27). k6 script `infra/load/search.js`; at 1 CPU / 512 MB the api serves 50 searches/s at p50 12 ms, p95 15 ms, and queues at about 110/s. It also found that the model's thread pool ignored the container's CPU limit: p95 599 → 17 ms with one thread. Method and limits: `docs/performance.md`.
 - [x] **README polish** **S** (2026-12-27). Demo GIF, performance section, hosting guide.

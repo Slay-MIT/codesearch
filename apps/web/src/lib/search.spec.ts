@@ -125,28 +125,42 @@ describe("fetchSearch", () => {
     });
   });
 
-  it.each([502, 503, 504])("maps %i to unavailable", async (status) => {
+  it("maps the api's own 502 to unavailable: it runs, and both stores are down", async () => {
     await expect(
-      fetchSearch("x", { baseUrl: "http://api", fetchFn: json(status, { message: "boom" }) }),
-    ).rejects.toMatchObject({ kind: "unavailable" });
+      fetchSearch("x", { baseUrl: "http://api", fetchFn: json(502, { message: "boom" }) }),
+    ).rejects.toMatchObject({ kind: "unavailable", message: expect.stringMatching(/OpenSearch and Postgres/) });
   });
 
-  it("maps an unreachable api to unavailable", async () => {
+  // A host may answer for an api it is still starting. It does not say how, so the status must not matter.
+  it.each([200, 404, 429, 500, 502, 503])("maps a %i that is not JSON to not_ready, without blaming the stores", async (status) => {
+    const host = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => new Response("<h1>Waking up</h1>", { status }));
+    await expect(fetchSearch("x", { baseUrl: "http://api", fetchFn: host })).rejects.toMatchObject({
+      kind: "not_ready",
+      message: "The search API is not ready.",
+    });
+  });
+
+  it.each([429, 503, 504])("maps a %i in JSON to not_ready: /search never sends one", async (status) => {
+    await expect(
+      fetchSearch("x", { baseUrl: "http://api", fetchFn: json(status, { message: "try later" }) }),
+    ).rejects.toMatchObject({ kind: "not_ready" });
+  });
+
+  it("maps an unreachable api to not_ready", async () => {
     const down = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => {
       throw new TypeError("fetch failed");
     });
     await expect(fetchSearch("x", { baseUrl: "http://api", fetchFn: down })).rejects.toMatchObject({
-      kind: "unavailable",
+      kind: "not_ready",
     });
   });
 
-  it("maps a 500 to unexpected, and a non-JSON 200 (a host's own page, not the api) to unavailable", async () => {
+  it.each([
+    [500, "bug"],
+    [404, "Cannot GET /search"], // a wrong API_URL: waiting would only hide it
+  ])("maps the api's own %i to unexpected, with its message", async (status, message) => {
     await expect(
-      fetchSearch("x", { baseUrl: "http://api", fetchFn: json(500, { message: "bug" }) }),
-    ).rejects.toMatchObject({ kind: "unexpected" });
-    const html = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => new Response("<html>", { status: 200 }));
-    await expect(fetchSearch("x", { baseUrl: "http://api", fetchFn: html })).rejects.toMatchObject({
-      kind: "unavailable",
-    });
+      fetchSearch("x", { baseUrl: "http://api", fetchFn: json(status, { message }) }),
+    ).rejects.toMatchObject({ kind: "unexpected", message: `Search failed: ${message}` });
   });
 });

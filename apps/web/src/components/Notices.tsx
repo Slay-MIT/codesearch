@@ -43,9 +43,24 @@ export function ErrorNotice({ title, message, children }: { title: string; messa
   );
 }
 
+/** The api has not answered yet, which is normal after idle time on a small host: a status, not an error. */
+export function WaitingNotice({ message }: { message: string }) {
+  return (
+    <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+      <p className="font-medium">Waiting for the search service</p>
+      <p className="mt-0.5">
+        {message} It may be starting up after being idle, which can take a minute. This page keeps trying.
+      </p>
+    </div>
+  );
+}
+
 export function ResultsSkeleton() {
   return (
     <div aria-busy="true" aria-label="Searching" className="space-y-4">
+      <p className="invisible animate-appear-late text-sm text-zinc-500 dark:text-zinc-400">
+        Still searching. The search service may be starting up after being idle, which can take a minute.
+      </p>
       {[0, 1, 2].map((i) => (
         <div key={i} className="h-44 animate-pulse rounded-xl border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900" />
       ))}
